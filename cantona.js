@@ -24,7 +24,9 @@
   var pet = $('pet'), petWrap = $('petWrap'), bubble = $('bubble'), bubbleText = $('bubbleText'),
       bubbleBtns = $('bubbleBtns'), coffeeCount = $('coffeeCount'), focusChip = $('focusChip'),
       focusTime = $('focusTime'), photo = $('photo'), bgInput = $('bgInput'), bgClear = $('bgClear'),
-      gameLayer = $('gameLayer');
+      gameLayer = $('gameLayer'), stage = $('stage'), djLights = $('djLights'),
+      booth = $('booth'), petBounce = $('petBounce'), eqBox = $('eq'), djExit = $('djExit'),
+      djMic = $('djMic');
 
   /* ---------- الكلام ---------- */
   var LINES = {
@@ -65,6 +67,10 @@
     studyStop: 'وقفت العداد. ولا خلاص كده؟',
     musicStart: 'الأغاني شغالة. متكلمنيش.',
     musicStop: 'قفلت الأغاني. رجعتلك.',
+    djStart: 'الدي جي جاهز. شغّل أغانيك من أبل ميوزيك وأنا هولّع الأنوار.',
+    djMicOn: 'المايك شغال. الأنوار بقت على إيقاع أغانيك.',
+    djMicOff: 'قفلت المايك. الأنوار ماشية على ١٢٠ ومش واقفة.',
+    djStop: 'قفلت الأنوار. رجعتلك.',
     moods: {
       laugh: [
         'الأغنية دي بتضحك. مش عارف ليه.',
@@ -204,6 +210,7 @@
   /* ---------- النوم ---------- */
   function goSleep() {
     if (sleeping) return;
+    if (djOn) exitDj();
     sleeping = true;
     hideBubble();
     petWrap.classList.add('sleeping');
@@ -268,6 +275,7 @@
 
   function startFocus() {
     if (sleeping) wake();
+    if (djOn) exitDj();
     mode = 'study';
     mood = null;
     if (moodTimer) { clearTimeout(moodTimer); moodTimer = null; }
@@ -307,13 +315,13 @@
     if (focusTick) { stopFocus(); } else { startFocus(); }
   }
 
-  /* ---------- الأغاني: مود حقيقي ---------- */
+  /* ---------- الأغاني: وضع الدي جي ---------- */
   function moodStep(first) {
     if (moodTimer) { clearTimeout(moodTimer); moodTimer = null; }
-    var wait = first ? 2600 : 4200 + Math.random() * 4200;
+    var wait = first ? 3200 : 4600 + Math.random() * 4200;
     moodTimer = setTimeout(function () {
       moodTimer = null;
-      if (mode !== 'music' || sleeping) return;
+      if (!djOn || sleeping) return;
       mood = pick(['laugh', 'cry', 'angry']);
       setPose(mood);
       say(pick(LINES.moods[mood]), null, 6500);
@@ -321,34 +329,251 @@
     }, wait);
   }
 
-  function startMusic() {
+  var djOn = false, djCtx = null, djAc = null, djStream = null, djAnalyser = null,
+      djData = null, djRaf = 0, djKick = 0, djLastBeat = 0, djAvg = 0.02, djSilent = true,
+      djW = 0, djH = 0, djDpr = 1, micOn = false, eqBars = [];
+
+  var BEAMS = [
+    { x: 0.08, col: '#ff3b6b', ph: 0.0, dir: 1 },
+    { x: 0.24, col: '#3bd1ff', ph: 1.1, dir: -1 },
+    { x: 0.40, col: '#ffd166', ph: 2.2, dir: 1 },
+    { x: 0.56, col: '#8b5cf6', ph: 3.1, dir: -1 },
+    { x: 0.72, col: '#39e08a', ph: 4.0, dir: 1 },
+    { x: 0.88, col: '#ff8a3b', ph: 5.2, dir: -1 }
+  ];
+
+  if (eqBox) { eqBars = [].slice.call(eqBox.children); }
+
+  function hexA(hex, a) {
+    var r = parseInt(hex.slice(1, 3), 16), g = parseInt(hex.slice(3, 5), 16), b = parseInt(hex.slice(5, 7), 16);
+    return 'rgba(' + r + ',' + g + ',' + b + ',' + a.toFixed(3) + ')';
+  }
+
+  function nowMs() {
+    return (window.performance && window.performance.now) ? window.performance.now() : Date.now();
+  }
+
+  function sizeBooth() {
+    if (!pet || !petWrap) return;
+    var r = pet.getBoundingClientRect();
+    if (!r.height) return;
+    var bh = Math.round(r.height * 0.42);
+    var bw = Math.round(Math.min(r.height * 1.4, Math.max(150, djW * 0.9)));
+    petWrap.style.setProperty('--boothH', bh + 'px');
+    petWrap.style.setProperty('--boothW', bw + 'px');
+  }
+
+  function sizeDj() {
+    if (!stage || !djLights) return;
+    var r = stage.getBoundingClientRect();
+    djW = Math.max(1, Math.round(r.width));
+    djH = Math.max(1, Math.round(r.height));
+    djDpr = Math.min(2, window.devicePixelRatio || 1);
+    djLights.width = Math.round(djW * djDpr);
+    djLights.height = Math.round(djH * djDpr);
+    djCtx = djLights.getContext('2d');
+    if (djCtx) { djCtx.setTransform(djDpr, 0, 0, djDpr, 0, 0); }
+    sizeBooth();
+  }
+
+  function eqJump() {
+    for (var i = 0; i < eqBars.length; i++) {
+      eqBars[i].style.transform = 'scaleY(' + (0.16 + Math.random() * 0.84).toFixed(2) + ')';
+    }
+  }
+
+  function doBeat(power) {
+    var t = nowMs();
+    if (t - djLastBeat < 200) return;
+    djLastBeat = t;
+    djKick = Math.min(1, 0.62 + (power || 0));
+    eqJump();
+  }
+
+  function drawDj(t) {
+    if (!djCtx) return;
+    var w = djW, h = djH, cx = djCtx, i, b, ang, ax, ay, len, half, spread, bx, by, g, a, px, py;
+    cx.setTransform(djDpr, 0, 0, djDpr, 0, 0);
+    cx.clearRect(0, 0, w, h);
+    cx.globalCompositeOperation = 'lighter';
+
+    g = cx.createRadialGradient(w * 0.5, h, 0, w * 0.5, h, Math.max(w, h) * 0.85);
+    g.addColorStop(0, 'rgba(126,86,255,' + (0.16 + djKick * 0.26).toFixed(3) + ')');
+    g.addColorStop(1, 'rgba(126,86,255,0)');
+    cx.fillStyle = g;
+    cx.fillRect(0, 0, w, h);
+
+    for (i = 0; i < BEAMS.length; i++) {
+      b = BEAMS[i];
+      ang = Math.sin(t * 0.0011 + b.ph) * 0.5 * b.dir;
+      ax = w * b.x; ay = -6;
+      len = h * 1.25;
+      half = 0.045 + 0.03 * (0.5 + 0.5 * Math.sin(t * 0.0019 + b.ph * 1.6));
+      spread = len * Math.tan(half);
+      bx = ax + Math.sin(ang) * len;
+      by = ay + Math.cos(ang) * len;
+      a = 0.3 + djKick * 0.42;
+      g = cx.createLinearGradient(ax, ay, bx, by);
+      g.addColorStop(0, hexA(b.col, a));
+      g.addColorStop(0.5, hexA(b.col, a * 0.38));
+      g.addColorStop(1, hexA(b.col, 0));
+      cx.fillStyle = g;
+      cx.beginPath();
+      cx.moveTo(ax, ay);
+      cx.lineTo(bx - spread, by);
+      cx.lineTo(bx + spread, by);
+      cx.closePath();
+      cx.fill();
+
+      cx.fillStyle = hexA(b.col, 0.85);
+      cx.beginPath();
+      cx.arc(ax, 4, 5 + djKick * 8, 0, Math.PI * 2);
+      cx.fill();
+    }
+
+    for (i = 0; i < 3; i++) {
+      px = w * (0.2 + i * 0.3); py = h - 6;
+      g = cx.createRadialGradient(px, py, 0, px, py, w * 0.24);
+      g.addColorStop(0, hexA(BEAMS[i * 2].col, 0.14 + djKick * 0.2));
+      g.addColorStop(1, hexA(BEAMS[i * 2].col, 0));
+      cx.fillStyle = g;
+      cx.fillRect(0, h - h * 0.28, w, h * 0.28);
+    }
+
+    if (djKick > 0.02) {
+      cx.fillStyle = 'rgba(255,255,255,' + (djKick * 0.09).toFixed(3) + ')';
+      cx.fillRect(0, 0, w, h);
+    }
+    cx.globalCompositeOperation = 'source-over';
+  }
+
+  function djFrame(t) {
+    if (!djOn) { djRaf = 0; return; }
+    var energy = 0, i, v, sum = 0, n;
+    if (djAnalyser && djData) {
+      djAnalyser.getByteTimeDomainData(djData);
+      n = djData.length;
+      for (i = 0; i < n; i += 2) { v = (djData[i] - 128) / 128; sum += v * v; }
+      energy = Math.sqrt(sum / (n / 2));
+      djAvg = djAvg * 0.9 + energy * 0.1;
+      if (energy > Math.max(0.02, djAvg * 1.45)) doBeat(energy * 6);
+      djSilent = energy < 0.006;
+    } else {
+      djSilent = true;
+    }
+    if (djSilent && (t - djLastBeat) > 470) doBeat(0.32);
+    djKick *= 0.87;
+    if (djKick < 0.004) djKick = 0;
+    drawDj(t);
+    if (petBounce) {
+      petBounce.style.transform = djKick ?
+        'translateY(' + (-7 * djKick).toFixed(2) + 'px) scaleY(' + (1 + 0.03 * djKick).toFixed(3) + ')' : '';
+    }
+    djRaf = requestAnimationFrame(djFrame);
+  }
+
+  function stopStream(stream) {
+    try { stream.getTracks().forEach(function (tr) { tr.stop(); }); } catch (e) {}
+  }
+
+  function djNoMic() {
+    micOn = false;
+    djAnalyser = null; djData = null; djSilent = true;
+    if (djMic) { djMic.classList.remove('on'); djMic.textContent = '🎤 الإيقاع'; }
+    if (djOn) say(LINES.djMicOff, null, 7000);
+  }
+
+  function startDjAudio() {
+    var AC = window.AudioContext || window.webkitAudioContext;
+    if (AC && !djAc) { try { djAc = new AC(); } catch (e) { djAc = null; } }
+    if (djAc && djAc.resume) { try { djAc.resume(); } catch (e) {} }
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { djNoMic(); return; }
+    navigator.mediaDevices.getUserMedia({ audio: true, video: false }).then(function (stream) {
+      if (!djOn) { stopStream(stream); return; }
+      djStream = stream;
+      try {
+        if (!djAc) { djAc = new (window.AudioContext || window.webkitAudioContext)(); }
+        var src = djAc.createMediaStreamSource(stream);
+        djAnalyser = djAc.createAnalyser();
+        djAnalyser.fftSize = 1024;
+        djAnalyser.smoothingTimeConstant = 0.4;
+        src.connect(djAnalyser);
+        djData = new Uint8Array(djAnalyser.fftSize);
+        djSilent = true;
+        micOn = true;
+        if (djMic) { djMic.classList.add('on'); djMic.textContent = '🎤 شغال'; }
+        say(LINES.djMicOn, null, 6000);
+      } catch (e) { djNoMic(); }
+    }).catch(function () { djNoMic(); });
+  }
+
+  function stopDjAudio() {
+    if (djStream) { stopStream(djStream); djStream = null; }
+    djAnalyser = null; djData = null;
+    micOn = false;
+    if (djMic) { djMic.classList.remove('on'); djMic.textContent = '🎤 الإيقاع'; }
+    if (djAc) { try { djAc.close(); } catch (e) {} djAc = null; }
+  }
+
+  function toggleDjMic() {
+    if (!djOn) return;
+    if (micOn) { stopDjAudio(); say(LINES.djMicOff, null, 6000); }
+    else { say('بستأذنك على المايك. الأنوار هتمشي على إيقاع أغانيك.', null, 5000); startDjAudio(); }
+  }
+
+  function enterDj() {
     if (sleeping) wake();
+    if (djOn) return;
+    djOn = true;
     mode = 'music';
     mood = null;
     if (focusTick) { clearInterval(focusTick); focusTick = null; focusChip.hidden = true; markOn('btnStudy', false); }
     if (modeTimer) { clearTimeout(modeTimer); modeTimer = null; }
-    setPose('music');
+    document.body.classList.add('dj');
+    if (booth) booth.hidden = false;
+    if (djLights) djLights.hidden = false;
+    if (djExit) djExit.hidden = false;
+    if (djMic) djMic.hidden = false;
     markOn('btnMusic', true);
-    say(LINES.musicStart, [{ label: 'تمام', act: hideBubble }], 8000);
+    setPose('music');
+    djLastBeat = 0; djKick = 0; djAvg = 0.02;
+    sizeDj();
+    if (!djRaf) djRaf = requestAnimationFrame(djFrame);
+    say(LINES.djStart, [
+      { label: '🎤 على الإيقاع', act: toggleDjMic },
+      { label: 'قفل الدي جي', act: exitDj }
+    ], 12000);
     moodStep(true);
   }
 
-  function stopMusic() {
+  function exitDj() {
+    if (!djOn) return;
+    djOn = false;
     mode = 'idle';
     mood = null;
+    document.body.classList.remove('dj');
+    if (booth) booth.hidden = true;
+    if (djLights) djLights.hidden = true;
+    if (djExit) djExit.hidden = true;
+    if (djMic) djMic.hidden = true;
+    if (petBounce) petBounce.style.transform = '';
+    if (djRaf) { cancelAnimationFrame(djRaf); djRaf = 0; }
+    if (djCtx && djLights) { djCtx.setTransform(1, 0, 0, 1, 0, 0); djCtx.clearRect(0, 0, djLights.width, djLights.height); }
+    stopDjAudio();
     markOn('btnMusic', false);
     if (moodTimer) { clearTimeout(moodTimer); moodTimer = null; }
     refreshPose();
-    say(LINES.musicStop);
+    say(LINES.djStop);
   }
 
-  function toggleMusic() {
-    if (mode === 'music') { stopMusic(); } else { startMusic(); }
+  function toggleDj() {
+    if (djOn) { exitDj(); } else { enterDj(); }
   }
 
   /* ---------- الفيلم ---------- */
   function startMovie() {
     if (sleeping) wake();
+    if (djOn) exitDj();
     mode = 'movie';
     mood = null;
     if (moodTimer) { clearTimeout(moodTimer); moodTimer = null; }
@@ -393,6 +618,7 @@
 
   function startGame() {
     if (sleeping) wake();
+    if (djOn) exitDj();
     if (gameOn) return;
     gameOn = true;
     mode = 'idle';
@@ -483,7 +709,7 @@
   on('btnCoffee', drinkCoffee);
   on('btnTea', drinkTea);
   on('btnStudy', toggleFocus);
-  on('btnMusic', toggleMusic);
+  on('btnMusic', toggleDj);
   on('btnMovie', startMovie);
   on('btnHug', hug);
   on('btnGame', startGame);
@@ -491,6 +717,8 @@
 
   on('bgBtn', function () { if (bgInput) bgInput.click(); });
   on('bgClear', clearBg);
+on('djExit', exitDj);
+on('djMic', toggleDjMic);
 
   if (bgInput) {
     bgInput.addEventListener('change', function () {
@@ -509,6 +737,7 @@
     petWrap.addEventListener('click', function () {
       if (sleeping) { wake(); return; }
       if (gameOn) return;
+      if (djOn) { exitDj(); return; }
       tempPose('laugh', 1800);
       say(pick(LINES.poke), null, 5000);
     });
@@ -532,6 +761,9 @@
       { label: 'لسه', act: function () { say(LINES.notAte); } }
     ], 20000);
   }, 150000);
+
+  window.addEventListener('resize', function () { if (djOn) sizeDj(); });
+  window.addEventListener('orientationchange', function () { if (djOn) setTimeout(sizeDj, 350); });
 
   /* ---------- البداية ---------- */
   var savedBg = load(KEY_BG);
