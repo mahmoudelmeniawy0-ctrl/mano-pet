@@ -26,7 +26,9 @@
       focusTime = $('focusTime'), photo = $('photo'), bgInput = $('bgInput'), bgClear = $('bgClear'),
       gameLayer = $('gameLayer'), stage = $('stage'), djLights = $('djLights'),
       booth = $('booth'), petBounce = $('petBounce'), eqBox = $('eq'), djExit = $('djExit'),
-      djMic = $('djMic');
+      djMic = $('djMic'), wardrobe = $('wardrobe'), wardrobeBtn = $('wardrobeBtn'),
+      wardrobeClose = $('wardrobeClose'), wardrobePreviewImg = $('wardrobePreviewImg'),
+      outfitGrid = $('outfitGrid'), outfitAdd = $('outfitAdd'), outfitInput = $('outfitInput');
 
   /* ---------- الكلام ---------- */
   var LINES = {
@@ -117,7 +119,18 @@
     ],
     bgFail: 'الصورة كبيرة. جرّب صورة تانية.',
     bgOff: 'رجّعت الشاشة زي ما كانت.',
-    bgRemember: 'الخلفية اتظبطت، بس مش هفتكرها بعد ما تقفل.'
+    bgRemember: 'الخلفية اتظبطت، بس مش هفتكرها بعد ما تقفل.',
+    wardrobeOpen: 'الدولاب. اختار اللي يعجبك.',
+    wardrobeWear: [
+      'اللوك ده؟ تمام. جامد بصراحة.',
+      'ماشي، لبست ده. إحساس مختلف.',
+      'أنا شكلي في ده حلو. قول رأيك.',
+      'خلاص، ده اللبس الجديد.'
+    ],
+    wardrobeBase: 'رجعت للبس الأصلي. برضه أحلى.',
+    wardrobeAdd: 'ضفت اللبس، ودسيته عليك على طول.',
+    wardrobeFull: 'الدولاب اتملى. امسح لبس قديم الأول.',
+    wardrobeFail: 'الصورة دي مش طالعة. جرّب صورة تانية بخلفية شفافة.'
   };
 
   function pick(list) {
@@ -132,22 +145,41 @@
   }
 
   /* ---------- حالة ---------- */
+  var KEY_OUTFITS = 'cantona.outfits.v1';
+  var KEY_WORN = 'cantona.worn.v1';
+  var OUTFIT_H = 340;
+
   var coffee = parseInt(load(KEY_COFFEE) || '0', 10) || 0;
   var mode = 'idle';        // idle | study | music | movie
   var mood = null;          // laugh | cry | angry
   var sleeping = false;
   var gameOn = false;
-  var current = 'idle';
+  var current = 'idle', currentSrc = '';
+  var outfits = [], worn = 'base', wornSprite = null;
   var poseTimer = null, lineTimer = null, moodTimer = null, modeTimer = null;
   var focusTick = null, focusLeft = 0, midSaid = false;
 
   coffeeCount.textContent = coffee;
 
   /* ---------- الصور ---------- */
+  function findOutfit(id) {
+    for (var i = 0; i < outfits.length; i++) { if (outfits[i].id === id) return outfits[i]; }
+    return null;
+  }
+
+  function srcFor(name) {
+    if (wornSprite && (name === 'idle' || name === 'blink' ||
+        (name === 'laugh' && mode === 'idle' && !sleeping && !djOn))) return wornSprite;
+    return ART[name] || ART.idle;
+  }
+
   function setPose(name) {
-    if (!ART[name] || name === current) return;
+    if (!ART[name]) return;
+    var src = srcFor(name);
+    if (name === current && src === currentSrc) return;
     current = name;
-    pet.src = ART[name];
+    currentSrc = src;
+    pet.src = src;
   }
 
   function basePose() {
@@ -720,6 +752,157 @@
     img.src = url;
   }
 
+  /* ---------- الدولاب ---------- */
+  function loadOutfits() {
+    try { outfits = JSON.parse(load(KEY_OUTFITS) || '[]') || []; } catch (e) { outfits = []; }
+    if (!(outfits instanceof Array)) outfits = [];
+    outfits = outfits.filter(function (o) { return o && o.id && o.data; });
+    var w = load(KEY_WORN) || 'base';
+    worn = (w !== 'base' && findOutfit(w)) ? w : 'base';
+    applyWorn();
+  }
+
+  function applyWorn() {
+    var o = worn === 'base' ? null : findOutfit(worn);
+    wornSprite = o ? o.data : null;
+    currentSrc = '';
+    refreshPose();
+  }
+
+  function saveOutfits() {
+    return store(KEY_OUTFITS, JSON.stringify(outfits));
+  }
+
+  function renderWardrobe() {
+    if (!outfitGrid) return;
+    outfitGrid.innerHTML = '';
+    var base = document.createElement('div');
+    base.className = 'outfit' + (worn === 'base' ? ' on' : '');
+    var bim = document.createElement('img');
+    bim.src = ART.idle;
+    bim.alt = '';
+    var bsp = document.createElement('span');
+    bsp.textContent = 'اللبس الأساسي';
+    base.appendChild(bim);
+    base.appendChild(bsp);
+    base.addEventListener('click', function (ev) { ev.stopPropagation(); wearOutfit('base'); });
+    outfitGrid.appendChild(base);
+
+    outfits.forEach(function (o) {
+      var card = document.createElement('div');
+      card.className = 'outfit' + (worn === o.id ? ' on' : '');
+      var im = document.createElement('img');
+      im.src = o.data;
+      im.alt = '';
+      var sp = document.createElement('span');
+      sp.textContent = o.name || 'لبس';
+      var del = document.createElement('button');
+      del.className = 'outfitDel';
+      del.textContent = '\u00d7';
+      del.setAttribute('aria-label', 'امسح اللبس');
+      del.addEventListener('click', function (ev) { ev.stopPropagation(); deleteOutfit(o.id); });
+      card.appendChild(del);
+      card.appendChild(im);
+      card.appendChild(sp);
+      card.addEventListener('click', function (ev) { ev.stopPropagation(); wearOutfit(o.id); });
+      outfitGrid.appendChild(card);
+    });
+
+    if (wardrobePreviewImg) {
+      var cur = worn === 'base' ? null : findOutfit(worn);
+      wardrobePreviewImg.src = cur ? cur.data : ART.idle;
+    }
+  }
+
+  function wearOutfit(id) {
+    if (id !== 'base' && !findOutfit(id)) return;
+    if (id === worn) { say('ده اللي لابس أهو.', null, 4000); return; }
+    worn = id;
+    store(KEY_WORN, worn);
+    applyWorn();
+    renderWardrobe();
+    say(id === 'base' ? LINES.wardrobeBase : pick(LINES.wardrobeWear), null, 5000);
+  }
+
+  function deleteOutfit(id) {
+    outfits = outfits.filter(function (o) { return o.id !== id; });
+    saveOutfits();
+    if (worn === id) { worn = 'base'; store(KEY_WORN, 'base'); applyWorn(); }
+    renderWardrobe();
+  }
+
+  function openWardrobe() {
+    if (!wardrobe) return;
+    wardrobe.hidden = false;
+    renderWardrobe();
+    say(LINES.wardrobeOpen, null, 5000);
+  }
+
+  function closeWardrobe() { if (wardrobe) { wardrobe.hidden = true; } }
+
+  function prepOutfit(file, cb) {
+    var url;
+    try { url = URL.createObjectURL(file); } catch (e) { cb(null); return; }
+    var img = new Image();
+    img.onload = function () {
+      try {
+        var w = img.width, h = img.height;
+        if (Math.max(w, h) > 1600) {
+          var k = 1600 / Math.max(w, h);
+          w = Math.round(w * k); h = Math.round(h * k);
+        }
+        var c = document.createElement('canvas');
+        c.width = w; c.height = h;
+        var x = c.getContext('2d');
+        if (!x) { cb(null); return; }
+        x.imageSmoothingEnabled = false;
+        x.drawImage(img, 0, 0, w, h);
+        var d = x.getImageData(0, 0, w, h).data;
+        var minX = w, minY = h, maxX = -1, maxY = -1, xx, yy, a;
+        for (yy = 0; yy < h; yy++) {
+          for (xx = 0; xx < w; xx++) {
+            a = d[(yy * w + xx) * 4 + 3];
+            if (a > 16) {
+              if (xx < minX) minX = xx;
+              if (xx > maxX) maxX = xx;
+              if (yy < minY) minY = yy;
+              if (yy > maxY) maxY = yy;
+            }
+          }
+        }
+        if (maxX < 0) { cb(null); return; }
+        var bw = maxX - minX + 1, bh = maxY - minY + 1;
+        var ow = Math.max(1, Math.round(bw * (OUTFIT_H / bh)));
+        var oc = document.createElement('canvas');
+        oc.width = ow; oc.height = OUTFIT_H;
+        var ox = oc.getContext('2d');
+        if (!ox) { cb(null); return; }
+        ox.imageSmoothingEnabled = false;
+        ox.drawImage(c, minX, minY, bw, bh, 0, 0, ow, OUTFIT_H);
+        try { URL.revokeObjectURL(url); } catch (e) {}
+        cb(oc.toDataURL('image/png'));
+      } catch (e) { cb(null); }
+    };
+    img.onerror = function () { cb(null); };
+    img.src = url;
+  }
+
+  function addOutfitFile(file) {
+    if (!file) return;
+    if (outfits.length >= 8) { say(LINES.wardrobeFull); return; }
+    prepOutfit(file, function (data) {
+      if (!data) { say(LINES.wardrobeFail); return; }
+      var o = { id: 'o' + Date.now().toString(36), name: 'لبس ' + (outfits.length + 1), data: data };
+      outfits.push(o);
+      var saved = saveOutfits();
+      worn = o.id;
+      store(KEY_WORN, worn);
+      applyWorn();
+      renderWardrobe();
+      say(saved ? LINES.wardrobeAdd : LINES.wardrobeFail, null, 6000);
+    });
+  }
+
   /* ---------- الأزرار ---------- */
   function on(id, fn) {
     var el = $(id);
@@ -739,6 +922,23 @@
   on('bgClear', clearBg);
 on('djExit', exitDj);
 on('djMic', toggleDjMic);
+on('wardrobeBtn', openWardrobe);
+on('wardrobeClose', closeWardrobe);
+on('outfitAdd', function () { if (outfitInput) outfitInput.click(); });
+
+  if (wardrobe) {
+    wardrobe.addEventListener('click', function (ev) {
+      if (ev.target === wardrobe) { closeWardrobe(); }
+    });
+  }
+
+  if (outfitInput) {
+    outfitInput.addEventListener('change', function () {
+      var f = outfitInput.files && outfitInput.files[0];
+      addOutfitFile(f);
+      try { outfitInput.value = ''; } catch (e) {}
+    });
+  }
 
   if (bgInput) {
     bgInput.addEventListener('change', function () {
@@ -789,6 +989,7 @@ on('djMic', toggleDjMic);
   var savedBg = load(KEY_BG);
   if (savedBg) applyBg(savedBg);
 
+  loadOutfits();
   refreshPose();
   say(LINES.greet, [{ label: 'تمام', act: hideBubble }], 12000);
 })();

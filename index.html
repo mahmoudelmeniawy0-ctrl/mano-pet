@@ -33,6 +33,7 @@
   <div class="chip board" id="focusChip" hidden><span class="ico">FOCUS</span><b id="focusTime">25:00</b></div>
   <button class="chip act-mini" id="bgBtn" aria-label="غيّر الخلفية">خلفية</button>
   <button class="chip act-mini" id="bgClear" aria-label="شيل الخلفية" hidden>&#10005;</button>
+  <button class="chip act-mini" id="wardrobeBtn">دولاب</button>
   <button class="chip act-mini dj-mic" id="djMic" hidden>&#127908; الإيقاع</button>
   <button class="chip act-mini dj-exit" id="djExit" hidden>قفل الدي جي</button>
 </header>
@@ -72,6 +73,20 @@
 </nav>
 
 <input type="file" id="bgInput" accept="image/*" hidden>
+<input type="file" id="outfitInput" accept="image/*" hidden>
+
+<div class="wardrobe" id="wardrobe" hidden>
+  <div class="wardrobeCard">
+    <div class="wardrobeHead">
+      <h2>الدولاب</h2>
+      <button id="wardrobeClose">تمام</button>
+    </div>
+    <div class="wardrobePreview"><img id="wardrobePreviewImg" src="cantona-idle.png" alt="cantona"></div>
+    <p class="wardrobeHint">دوس على أي لبس عشان تلبسه. ولو عندك رسمة لبس، ضيفها من صورك.</p>
+    <div class="outfitGrid" id="outfitGrid"></div>
+    <button class="outfitAdd" id="outfitAdd">+ ضيف لبس من صورك</button>
+  </div>
+</div>
 <div class="gameLayer" id="gameLayer" hidden></div>
 
 <script src="cantona.js"></script>
