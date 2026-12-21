@@ -11,7 +11,8 @@
 <meta name="theme-color" content="#1f5f5a">
 <link rel="apple-touch-icon" href="icon.png">
 <link rel="icon" href="icon.png">
-<link rel="preload" as="image" href="cantona-blink.png">
+<link rel="preload" as="image" href="cantona-base.png">
+<link rel="preload" as="image" href="cantona-coat.png">
 <link rel="preload" as="image" href="cantona-sleep.png">
 <link rel="preload" as="image" href="cantona-study.png">
 <link rel="preload" as="image" href="cantona-music.png">
@@ -45,7 +46,7 @@
     <div class="bubbleBtns" id="bubbleBtns"></div>
   </div>
   <div class="petWrap" id="petWrap">
-    <div class="bounce" id="petBounce"><img id="pet" src="cantona-idle.png" alt="cantona"></div>
+    <div class="bounce" id="petBounce"><img id="pet" src="cantona-base.png" alt="cantona"></div>
     <div class="booth" id="booth" hidden aria-hidden="true">
       <div class="booth-top"><span class="eq" id="eq"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div>
       <div class="booth-body">
@@ -70,6 +71,7 @@
   <button class="act" id="btnHug">حضن</button>
   <button class="act" id="btnGame">لعبة</button>
   <button class="act" id="btnSleep">نوم</button>
+  <button class="act wide" id="btnSyringe" hidden>حقنة</button>
 </nav>
 
 <input type="file" id="bgInput" accept="image/*" hidden>
@@ -81,7 +83,7 @@
       <h2>الدولاب</h2>
       <button id="wardrobeClose">تمام</button>
     </div>
-    <div class="wardrobePreview"><img id="wardrobePreviewImg" src="cantona-idle.png" alt="cantona"></div>
+    <div class="wardrobePreview"><img id="wardrobePreviewImg" src="cantona-base.png" alt="cantona"></div>
     <p class="wardrobeHint">دوس على أي لبس عشان تلبسه. ولو عندك رسمة لبس، ضيفها من صورك.</p>
     <div class="outfitGrid" id="outfitGrid"></div>
     <button class="outfitAdd" id="outfitAdd">+ ضيف لبس من صورك</button>

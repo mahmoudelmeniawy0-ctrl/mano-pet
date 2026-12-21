@@ -429,3 +429,10 @@ body.dj .petWrap { animation: none; }
   padding: 11px; cursor: pointer;
 }
 .outfitAdd:active, .outfit:active, .wardrobeHead button:active { transform: translate(1px,1px); box-shadow: 2px 2px 0 rgba(0,0,0,.35); }
+
+/* ---------- زرار الحقنة (بيبان مع البالطو بس) ---------- */
+.act.wide {
+  grid-column: 1 / -1;
+  background: #ffd166;
+  height: 52px;
+}

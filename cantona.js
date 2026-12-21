@@ -3,8 +3,11 @@
   'use strict';
 
   var ART = {
-    idle:   'cantona-idle.png',
-    blink:  'cantona-blink.png',
+    idle:   'cantona-base.png',
+    blink:  'cantona-base.png',
+    coat:   'cantona-coat.png',
+    syringe:'cantona-syringe.png',
+    diaa:   'cantona-diaa.png',
     sleep:  'cantona-sleep.png',
     study:  'cantona-study.png',
     coffee: 'cantona-coffee.png',
@@ -28,7 +31,8 @@
       booth = $('booth'), petBounce = $('petBounce'), eqBox = $('eq'), djExit = $('djExit'),
       djMic = $('djMic'), wardrobe = $('wardrobe'), wardrobeBtn = $('wardrobeBtn'),
       wardrobeClose = $('wardrobeClose'), wardrobePreviewImg = $('wardrobePreviewImg'),
-      outfitGrid = $('outfitGrid'), outfitAdd = $('outfitAdd'), outfitInput = $('outfitInput');
+      outfitGrid = $('outfitGrid'), outfitAdd = $('outfitAdd'), outfitInput = $('outfitInput'),
+      btnSyringe = $('btnSyringe');
 
   /* ---------- الكلام ---------- */
   var LINES = {
@@ -130,7 +134,21 @@
     wardrobeBase: 'رجعت للبس الأصلي. برضه أحلى.',
     wardrobeAdd: 'ضفت اللبس، ودسيته عليك على طول.',
     wardrobeFull: 'الدولاب اتملى. امسح لبس قديم الأول.',
-    wardrobeFail: 'الصورة دي مش طالعة. جرّب صورة تانية بخلفية شفافة.'
+    wardrobeFail: 'الصورة دي مش طالعة. جرّب صورة تانية بخلفية شفافة.',
+    syringe: [
+      'يلا لف ونزل لباسك',
+      'هي مالها كبرت ليه كدا!',
+      'مش هتحس بيها',
+      'عايزها في العضل ولا في النص؟'
+    ],
+    diaa: [
+      'حبيب دين امي',
+      'مفيش راجل بينزل استيفا',
+      'معنديش عيادة انا بقعد على القهوة',
+      'الأرض شبه الفطيرة',
+      'انا نازل الدنيا عايش ساعتين محدش يصدع دماغي',
+      'لو اكلت فراخ هحط الدبوس في طيرك'
+    ]
   };
 
   function pick(list) {
@@ -156,6 +174,11 @@
   var gameOn = false;
   var current = 'idle', currentSrc = '';
   var outfits = [], worn = 'base', wornSprite = null;
+  var PRESETS = [
+    { id: 'coat', name: 'بالطو', src: 'cantona-coat.png' },
+    { id: 'diaa', name: 'ضياء العوضي', src: 'cantona-diaa.png' }
+  ];
+  var actionSprite = null, actionTimer = null, lastPick = {}, diaaIdx = 0, diaaAudio = null;
   var poseTimer = null, lineTimer = null, moodTimer = null, modeTimer = null;
   var focusTick = null, focusLeft = 0, midSaid = false;
 
@@ -163,11 +186,25 @@
 
   /* ---------- الصور ---------- */
   function findOutfit(id) {
-    for (var i = 0; i < outfits.length; i++) { if (outfits[i].id === id) return outfits[i]; }
+    var i;
+    for (i = 0; i < PRESETS.length; i++) { if (PRESETS[i].id === id) return PRESETS[i]; }
+    for (i = 0; i < outfits.length; i++) { if (outfits[i].id === id) return outfits[i]; }
     return null;
   }
 
+  function outfitSrc(o) { return o ? (o.data || o.src) : null; }
+
+  function pickLine(list, key) {
+    if (!list || !list.length) return '';
+    if (list.length === 1) return list[0];
+    var i = Math.floor(Math.random() * list.length), n;
+    for (n = 0; n < 8 && i === lastPick[key]; n++) { i = Math.floor(Math.random() * list.length); }
+    lastPick[key] = i;
+    return list[i];
+  }
+
   function srcFor(name) {
+    if (actionSprite) return actionSprite;
     if (wornSprite && (name === 'idle' || name === 'blink' ||
         (name === 'laugh' && mode === 'idle' && !sleeping && !djOn))) return wornSprite;
     return ART[name] || ART.idle;
@@ -764,8 +801,9 @@
 
   function applyWorn() {
     var o = worn === 'base' ? null : findOutfit(worn);
-    wornSprite = o ? o.data : null;
+    wornSprite = outfitSrc(o);
     currentSrc = '';
+    if (btnSyringe) { btnSyringe.hidden = (worn !== 'coat'); }
     refreshPose();
   }
 
@@ -787,6 +825,20 @@
     base.appendChild(bsp);
     base.addEventListener('click', function (ev) { ev.stopPropagation(); wearOutfit('base'); });
     outfitGrid.appendChild(base);
+
+    PRESETS.forEach(function (o) {
+      var pcard = document.createElement('div');
+      pcard.className = 'outfit' + (worn === o.id ? ' on' : '');
+      var pim = document.createElement('img');
+      pim.src = o.src;
+      pim.alt = '';
+      var psp = document.createElement('span');
+      psp.textContent = o.name;
+      pcard.appendChild(pim);
+      pcard.appendChild(psp);
+      pcard.addEventListener('click', function (ev) { ev.stopPropagation(); wearOutfit(o.id); });
+      outfitGrid.appendChild(pcard);
+    });
 
     outfits.forEach(function (o) {
       var card = document.createElement('div');
@@ -810,8 +862,23 @@
 
     if (wardrobePreviewImg) {
       var cur = worn === 'base' ? null : findOutfit(worn);
-      wardrobePreviewImg.src = cur ? cur.data : ART.idle;
+      wardrobePreviewImg.src = outfitSrc(cur) || ART.idle;
     }
+  }
+
+  function playDiaa() {
+    try {
+      if (!diaaAudio) { diaaAudio = new Audio('diaa.mp3'); diaaAudio.preload = 'auto'; }
+      try { diaaAudio.currentTime = 0; } catch (e) {}
+      var pr = diaaAudio.play();
+      if (pr && pr.catch) { pr.catch(function () {}); }
+    } catch (e) {}
+  }
+
+  function diaaSay(advance) {
+    var list = LINES.diaa;
+    say(list[diaaIdx % list.length], null, 9000);
+    if (advance) { diaaIdx = (diaaIdx + 1) % list.length; }
   }
 
   function wearOutfit(id) {
@@ -821,7 +888,34 @@
     store(KEY_WORN, worn);
     applyWorn();
     renderWardrobe();
+    if (id === 'diaa') {
+      diaaIdx = 0;
+      playDiaa();
+      diaaSay(true);
+      return;
+    }
+    if (id === 'coat') { say('البالطو. دكتور ابن دكتور. جرب زرار الحقنة.', null, 6000); return; }
     say(id === 'base' ? LINES.wardrobeBase : pick(LINES.wardrobeWear), null, 5000);
+  }
+
+  function showAction(src, ms) {
+    actionSprite = src;
+    currentSrc = '';
+    refreshPose();
+    if (actionTimer) { clearTimeout(actionTimer); }
+    actionTimer = setTimeout(function () {
+      actionTimer = null;
+      actionSprite = null;
+      currentSrc = '';
+      refreshPose();
+    }, ms || 6000);
+  }
+
+  function syringe() {
+    if (worn !== 'coat') return;
+    if (sleeping) { wake(); }
+    showAction(ART.syringe, 6000);
+    say(pickLine(LINES.syringe, 'syringe'), null, 6000);
   }
 
   function deleteOutfit(id) {
@@ -988,6 +1082,7 @@ on('djMic', toggleDjMic);
 on('wardrobeBtn', openWardrobe);
 on('wardrobeClose', closeWardrobe);
 on('outfitAdd', function () { if (outfitInput) outfitInput.click(); });
+on('btnSyringe', syringe);
 
   if (wardrobe) {
     wardrobe.addEventListener('click', function (ev) {
@@ -1021,6 +1116,7 @@ on('outfitAdd', function () { if (outfitInput) outfitInput.click(); });
       if (sleeping) { wake(); return; }
       if (gameOn) return;
       if (djOn) { exitDj(); return; }
+      if (worn === 'diaa') { diaaSay(true); return; }
       tempPose('laugh', 1800);
       say(pick(LINES.poke), null, 5000);
     });
