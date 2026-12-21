@@ -163,9 +163,140 @@
   }
 
   /* ---------- حالة ---------- */
-  var KEY_OUTFITS = 'cantona.outfits.v1';
-  var KEY_WORN = 'cantona.worn.v1';
   var OUTFIT_H = 340;
+  var pal = $('pal'), sectionBar = $('sectionBar'), peopleChip = $('peopleChip'),
+      people = $('people'), peopleGrid = $('peopleGrid'),
+      settingsBtn = $('settingsBtn'), editor = $('editor'), editorTabs = $('editorTabs'),
+      editorBody = $('editorBody'), editorClose = $('editorClose'),
+      markTitle = $('markTitle'), markTag = $('markTag');
+  var KEY_SET = 'cantona.set.v2';
+
+  /* ---------- التخزين: الصور والأصوات في IndexedDB، والإعدادات الصغيرة في localStorage ---------- */
+  var DB = (function () {
+    var openP = null;
+    function open() {
+      if (openP) return openP;
+      openP = new Promise(function (res, rej) {
+        var req;
+        try { req = indexedDB.open('cantona', 1); } catch (e) { rej(e); return; }
+        req.onupgradeneeded = function () {
+          var db = req.result;
+          if (!db.objectStoreNames.contains('assets')) { db.createObjectStore('assets'); }
+        };
+        req.onsuccess = function () { res(req.result); };
+        req.onerror = function () { rej(req.error); };
+      });
+      return openP;
+    }
+    function store(mode) {
+      return open().then(function (db) { return db.transaction('assets', mode).objectStore('assets'); });
+    }
+    return {
+      put: function (k, v) {
+        return store('readwrite').then(function (st) {
+          return new Promise(function (res) {
+            var r = st.put(v, k);
+            r.onsuccess = function () { res(true); };
+            r.onerror = function () { res(false); };
+          });
+        }).catch(function () { return false; });
+      },
+      get: function (k) {
+        return store('readonly').then(function (st) {
+          return new Promise(function (res) {
+            var r = st.get(k);
+            r.onsuccess = function () { res(r.result || null); };
+            r.onerror = function () { res(null); };
+          });
+        }).catch(function () { return null; });
+      },
+      del: function (k) {
+        return store('readwrite').then(function (st) {
+          return new Promise(function (res) {
+            var r = st.delete(k);
+            r.onsuccess = function () { res(true); };
+            r.onerror = function () { res(false); };
+          });
+        }).catch(function () { return false; });
+      },
+      keys: function () {
+        return store('readonly').then(function (st) {
+          return new Promise(function (res) {
+            var r = st.getAllKeys();
+            r.onsuccess = function () { res(r.result || []); };
+            r.onerror = function () { res([]); };
+          });
+        }).catch(function () { return []; });
+      }
+    };
+  })();
+
+  var ASSETS = {}, ASSET_KIND = {};
+
+  function assetUrl(key) { return key ? (ASSETS[key] || '') : ''; }
+  function newKey() { return 'a' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5); }
+
+  function putImage(dataUrl) {
+    var key = newKey();
+    ASSETS[key] = dataUrl;
+    ASSET_KIND[key] = 'img';
+    DB.put(key, { kind: 'img', data: dataUrl });
+    return key;
+  }
+
+  function putAudio(blob) {
+    var key = newKey();
+    try { ASSETS[key] = URL.createObjectURL(blob); } catch (e) { ASSETS[key] = ''; }
+    ASSET_KIND[key] = 'audio';
+    DB.put(key, { kind: 'audio', data: blob });
+    return key;
+  }
+
+  function dropAsset(key) {
+    if (!key) return;
+    if (ASSET_KIND[key] === 'audio' && ASSETS[key]) { try { URL.revokeObjectURL(ASSETS[key]); } catch (e) {} }
+    delete ASSETS[key];
+    delete ASSET_KIND[key];
+    DB.del(key);
+  }
+
+  var SECTION_NAMES = { main: 'معايا', friends: 'الأصدقاء', soft: 'الحتة الطرية' };
+
+  var DIAA_LINES = [
+    'حبيب دين امي',
+    'مفيش راجل بينزل استيفا',
+    'معنديش عيادة انا بقعد على القهوة',
+    'الأرض شبه الفطيرة',
+    'انا نازل الدنيا عايش ساعتين محدش يصدع دماغي',
+    'لو اكلت فراخ هحط الدبوس في طيرك'
+  ];
+
+  function diaaCharacter() {
+    return {
+      id: 'diaa', name: 'ضياء العوضي',
+      img: null, imgSrc: 'diaa.png',
+      sound: null, soundSrc: 'diaa.mp3',
+      lines: DIAA_LINES.slice(),
+      bg: null, solo: true, builtin: true, outfits: []
+    };
+  }
+
+  function freshSettings() {
+    return {
+      v: 2,
+      design: { title: 'cantona', tagline: 'future doctor with F grades', wallA: '#3e9a92', wallB: '#1f5f5a', accent: '#f0a04b', bgKey: null },
+      sections: {
+        main: { characters: [diaaCharacter()], outfits: [] },
+        friends: { characters: [], outfits: [] },
+        soft: { characters: [], outfits: [] }
+      },
+      active: 'main',
+      cur: { main: null, friends: null, soft: null },
+      worn: { main: 'base', friends: 'base', soft: 'base' }
+    };
+  }
+
+  var S = freshSettings();
 
   var coffee = parseInt(load(KEY_COFFEE) || '0', 10) || 0;
   var mode = 'idle';        // idle | study | music | movie
@@ -173,27 +304,17 @@
   var sleeping = false;
   var gameOn = false;
   var current = 'idle', currentSrc = '';
-  var outfits = [], worn = 'base', wornSprite = null;
-  var PRESETS = [
-    { id: 'coat', name: 'بالطو', src: 'cantona-coat.png' },
-    { id: 'diaa', name: 'ضياء العوضي', src: 'diaa.png' }
+  var wornSprite = null;
+  var BUILTIN_OUTFITS = [
+    { id: 'coat', name: 'بالطو', src: 'cantona-coat.png' }
   ];
-  var actionSprite = null, actionTimer = null, lastPick = {}, diaaIdx = 0, diaaAudio = null;
+  var actionSprite = null, actionTimer = null, lastPick = {}, charIdx = {}, charAudio = null;
   var poseTimer = null, lineTimer = null, moodTimer = null, modeTimer = null;
   var focusTick = null, focusLeft = 0, midSaid = false;
 
   coffeeCount.textContent = coffee;
 
   /* ---------- الصور ---------- */
-  function findOutfit(id) {
-    var i;
-    for (i = 0; i < PRESETS.length; i++) { if (PRESETS[i].id === id) return PRESETS[i]; }
-    for (i = 0; i < outfits.length; i++) { if (outfits[i].id === id) return outfits[i]; }
-    return null;
-  }
-
-  function outfitSrc(o) { return o ? (o.data || o.src) : null; }
-
   function pickLine(list, key) {
     if (!list || !list.length) return '';
     if (list.length === 1) return list[0];
@@ -205,6 +326,8 @@
 
   function srcFor(name) {
     if (actionSprite) return actionSprite;
+    var c = activeChar();
+    if (c && c.solo) { return charSprite() || ART.idle; }
     if (wornSprite && (name === 'idle' || name === 'blink' ||
         (name === 'laugh' && mode === 'idle' && !sleeping && !djOn))) return wornSprite;
     return ART[name] || ART.idle;
@@ -762,10 +885,9 @@
   }
 
   function clearBg() {
-    photo.style.backgroundImage = '';
-    document.body.classList.remove('hasPhoto');
-    bgClear.hidden = true;
-    store(KEY_BG, '');
+    if (S.design.bgKey) { dropAsset(S.design.bgKey); S.design.bgKey = null; }
+    saveSettings();
+    applySceneBg();
     say(LINES.bgOff);
   }
 
@@ -789,115 +911,332 @@
     img.src = url;
   }
 
-  /* ---------- الدولاب ---------- */
-  function loadOutfits() {
-    try { outfits = JSON.parse(load(KEY_OUTFITS) || '[]') || []; } catch (e) { outfits = []; }
-    if (!(outfits instanceof Array)) outfits = [];
-    outfits = outfits.filter(function (o) { return o && o.id && o.data; });
-    var w = load(KEY_WORN) || 'base';
-    worn = (w !== 'base' && findOutfit(w)) ? w : 'base';
-    applyWorn();
+  /* ---------- الدولاب والشخصيات ---------- */
+  function activeSection() { return S.sections[S.active] || S.sections.main; }
+
+  function findChar(id) {
+    if (!id) return null;
+    var list = activeSection().characters, i;
+    for (i = 0; i < list.length; i++) { if (list[i].id === id) return list[i]; }
+    return null;
   }
 
-  function applyWorn() {
-    var o = worn === 'base' ? null : findOutfit(worn);
-    wornSprite = outfitSrc(o);
+  function activeChar() { return findChar(S.cur[S.active]); }
+
+  function wornId() { return S.worn[S.active] || 'base'; }
+
+  function outfitList() {
+    var c = activeChar();
+    if (c) { if (!c.outfits) c.outfits = []; return c.outfits; }
+    return activeSection().outfits;
+  }
+
+  function findOutfit(id) {
+    var i, list;
+    if (!id || id === 'base') return null;
+    if (!activeChar()) {
+      for (i = 0; i < BUILTIN_OUTFITS.length; i++) { if (BUILTIN_OUTFITS[i].id === id) return BUILTIN_OUTFITS[i]; }
+    }
+    list = outfitList();
+    for (i = 0; i < list.length; i++) { if (list[i].id === id) return list[i]; }
+    return null;
+  }
+
+  function outfitSrc(o) { return o ? (o.src || assetUrl(o.key) || '') : ''; }
+  function charImg(c) { return c ? (assetUrl(c.img) || c.imgSrc || '') : ''; }
+  function charSound(c) { return c ? (assetUrl(c.sound) || c.soundSrc || '') : ''; }
+
+  function charOutfit(c) {
+    var w = S.worn[S.active], list, i;
+    if (!c || !w || w === 'base') return null;
+    list = c.outfits || [];
+    for (i = 0; i < list.length; i++) { if (list[i].id === w) return list[i]; }
+    return null;
+  }
+
+  function baseSprite() { return outfitSrc(findOutfit(wornId())) || ART.idle; }
+
+  function charSprite() {
+    var c = activeChar();
+    if (!c) return '';
+    return outfitSrc(charOutfit(c)) || charImg(c);
+  }
+
+  function saveSettings() { return store(KEY_SET, JSON.stringify(S)); }
+
+  /* ---------- الشاشة: مين واقف ومين لابس إيه ---------- */
+  function applySceneBg() {
+    var c = activeChar(), url = '';
+    if (c && c.bg) { url = assetUrl(c.bg); }
+    if (!url && S.design.bgKey) { url = assetUrl(S.design.bgKey); }
+    if (url) {
+      photo.style.backgroundImage = 'url("' + url + '")';
+      document.body.classList.add('hasPhoto');
+    } else {
+      photo.style.backgroundImage = '';
+      document.body.classList.remove('hasPhoto');
+    }
+    if (bgClear) { bgClear.hidden = !url; }
+  }
+
+  function applyScene() {
+    var c = activeChar();
+    wornSprite = c ? null : baseSprite();
     currentSrc = '';
-    if (btnSyringe) { btnSyringe.hidden = (worn !== 'coat'); }
+    if (pal) {
+      if (c) {
+        pal.src = charSprite();
+        pal.hidden = false;
+        pet.hidden = !!c.solo;
+        petWrap.classList.toggle('withPal', !c.solo);
+      } else {
+        pal.hidden = true;
+        pal.removeAttribute('src');
+        pet.hidden = false;
+        petWrap.classList.remove('withPal');
+      }
+    }
+    if (btnSyringe) { btnSyringe.hidden = !(c === null && wornId() === 'coat'); }
+    applySceneBg();
     refreshPose();
   }
 
-  function saveOutfits() {
-    return store(KEY_OUTFITS, JSON.stringify(outfits));
+  /* ---------- الصوت ---------- */
+  function playCharSound(c) {
+    var src = charSound(c);
+    if (!src) return;
+    try {
+      if (charAudio && charAudio.dataset && charAudio.dataset.src !== src) { charAudio.pause(); charAudio = null; }
+      if (!charAudio) { charAudio = new Audio(src); charAudio.preload = 'auto'; charAudio.dataset.src = src; }
+      try { charAudio.currentTime = 0; } catch (e) {}
+      var pr = charAudio.play();
+      if (pr && pr.catch) { pr.catch(function () {}); }
+    } catch (e) {}
   }
 
+  function charLine(c, advance) {
+    var list = (c && c.lines) || [];
+    if (!list.length) { say(c.name + ' معندوش كلام لسه. ضيفله جمل من الإعدادات.', null, 6000); return; }
+    var i = charIdx[c.id] || 0;
+    say(list[i % list.length], null, 9000);
+    if (advance) { charIdx[c.id] = (i + 1) % list.length; }
+  }
+
+  function charTap() {
+    var c = activeChar();
+    if (!c) return;
+    charLine(c, true);
+  }
+
+  function selectChar(id) {
+    var c = findChar(id);
+    if (!c) { S.cur[S.active] = null; saveSettings(); applyScene(); renderSectionBar(); return; }
+    S.cur[S.active] = c.id;
+    if (wornId() !== 'base' && !charOutfit(c)) { S.worn[S.active] = 'base'; }
+    charIdx[c.id] = 0;
+    saveSettings();
+    applyScene();
+    renderSectionBar();
+    playCharSound(c);
+    charLine(c, true);
+  }
+
+  /* ---------- شريط الأقسام ---------- */
+  function renderSectionBar() {
+    if (!sectionBar) return;
+    var i, b;
+    for (i = 0; i < sectionBar.children.length; i++) {
+      b = sectionBar.children[i];
+      if (b.dataset && b.dataset.sec) { b.classList.toggle('on', b.dataset.sec === S.active); }
+    }
+    if (peopleChip) {
+      var c = activeChar();
+      peopleChip.textContent = c ? c.name : 'الناس';
+    }
+  }
+
+  /* ---------- قايمة الناس ---------- */
+  function renderPeople() {
+    if (!peopleGrid) return;
+    peopleGrid.innerHTML = '';
+    var list = activeSection().characters;
+    var none = document.createElement('div');
+    none.className = 'outfit' + (activeChar() ? '' : ' on');
+    var nim = document.createElement('img');
+    nim.src = ART.idle;
+    nim.alt = '';
+    var nsp = document.createElement('span');
+    nsp.textContent = 'لوحده';
+    none.appendChild(nim);
+    none.appendChild(nsp);
+    none.addEventListener('click', function (ev) { ev.stopPropagation(); selectChar(null); closePeople(); });
+    peopleGrid.appendChild(none);
+
+    if (!list.length) {
+      var empty = document.createElement('p');
+      empty.className = 'wardrobeHint';
+      empty.textContent = 'مفيش حد في القسم ده لسه. ضيف من الإعدادات ⚙️.';
+      peopleGrid.appendChild(empty);
+      return;
+    }
+
+    list.forEach(function (c) {
+      var card = document.createElement('div');
+      card.className = 'outfit' + (S.cur[S.active] === c.id ? ' on' : '');
+      var im = document.createElement('img');
+      im.src = charImg(c);
+      im.alt = '';
+      var sp = document.createElement('span');
+      sp.textContent = c.name || 'شخصية';
+      card.appendChild(im);
+      card.appendChild(sp);
+      card.addEventListener('click', function (ev) {
+        ev.stopPropagation();
+        selectChar(c.id);
+        closePeople();
+      });
+      peopleGrid.appendChild(card);
+    });
+  }
+
+  function openPeople() {
+    if (!people) return;
+    people.hidden = false;
+    renderPeople();
+  }
+
+  function closePeople() { if (people) { people.hidden = true; } }
+
+  /* ---------- الدولاب ---------- */
   function renderWardrobe() {
     if (!outfitGrid) return;
     outfitGrid.innerHTML = '';
+    var c = activeChar(), w = wornId(), i;
+
     var base = document.createElement('div');
-    base.className = 'outfit' + (worn === 'base' ? ' on' : '');
+    base.className = 'outfit' + (w === 'base' ? ' on' : '');
     var bim = document.createElement('img');
-    bim.src = ART.idle;
+    bim.src = c ? charImg(c) : ART.idle;
     bim.alt = '';
     var bsp = document.createElement('span');
-    bsp.textContent = 'اللبس الأساسي';
+    bsp.textContent = c ? 'زي ما هو' : 'اللبس الأساسي';
     base.appendChild(bim);
     base.appendChild(bsp);
     base.addEventListener('click', function (ev) { ev.stopPropagation(); wearOutfit('base'); });
     outfitGrid.appendChild(base);
 
-    PRESETS.forEach(function (o) {
-      var pcard = document.createElement('div');
-      pcard.className = 'outfit' + (worn === o.id ? ' on' : '');
-      var pim = document.createElement('img');
-      pim.src = o.src;
-      pim.alt = '';
-      var psp = document.createElement('span');
-      psp.textContent = o.name;
-      pcard.appendChild(pim);
-      pcard.appendChild(psp);
-      pcard.addEventListener('click', function (ev) { ev.stopPropagation(); wearOutfit(o.id); });
-      outfitGrid.appendChild(pcard);
-    });
+    if (!c) {
+      BUILTIN_OUTFITS.forEach(function (o) {
+        var pcard = document.createElement('div');
+        pcard.className = 'outfit' + (w === o.id ? ' on' : '');
+        var pim = document.createElement('img');
+        pim.src = o.src;
+        pim.alt = '';
+        var psp = document.createElement('span');
+        psp.textContent = o.name;
+        pcard.appendChild(pim);
+        pcard.appendChild(psp);
+        pcard.addEventListener('click', function (ev) { ev.stopPropagation(); wearOutfit(o.id); });
+        outfitGrid.appendChild(pcard);
+      });
+    }
 
-    outfits.forEach(function (o) {
-      var card = document.createElement('div');
-      card.className = 'outfit' + (worn === o.id ? ' on' : '');
-      var im = document.createElement('img');
-      im.src = o.data;
-      im.alt = '';
-      var sp = document.createElement('span');
-      sp.textContent = o.name || 'لبس';
-      var del = document.createElement('button');
-      del.className = 'outfitDel';
-      del.textContent = '\u00d7';
-      del.setAttribute('aria-label', 'امسح اللبس');
-      del.addEventListener('click', function (ev) { ev.stopPropagation(); deleteOutfit(o.id); });
-      card.appendChild(del);
-      card.appendChild(im);
-      card.appendChild(sp);
-      card.addEventListener('click', function (ev) { ev.stopPropagation(); wearOutfit(o.id); });
-      outfitGrid.appendChild(card);
-    });
+    var mine = outfitList();
+    for (i = 0; i < mine.length; i++) {
+      (function (o) {
+        var card = document.createElement('div');
+        card.className = 'outfit' + (w === o.id ? ' on' : '');
+        var im = document.createElement('img');
+        im.src = outfitSrc(o);
+        im.alt = '';
+        var sp = document.createElement('span');
+        sp.textContent = o.name || 'لبس';
+        var del = document.createElement('button');
+        del.className = 'outfitDel';
+        del.textContent = '\u00d7';
+        del.setAttribute('aria-label', 'امسح اللبس');
+        del.addEventListener('click', function (ev) { ev.stopPropagation(); deleteOutfit(o.id); });
+        card.appendChild(del);
+        card.appendChild(im);
+        card.appendChild(sp);
+        card.addEventListener('click', function (ev) { ev.stopPropagation(); wearOutfit(o.id); });
+        outfitGrid.appendChild(card);
+      })(mine[i]);
+    }
 
     if (wardrobePreviewImg) {
-      var cur = worn === 'base' ? null : findOutfit(worn);
-      wardrobePreviewImg.src = outfitSrc(cur) || ART.idle;
+      wardrobePreviewImg.src = (c ? charSprite() : baseSprite()) || ART.idle;
     }
-  }
-
-  function playDiaa() {
-    try {
-      if (!diaaAudio) { diaaAudio = new Audio('diaa.mp3'); diaaAudio.preload = 'auto'; }
-      try { diaaAudio.currentTime = 0; } catch (e) {}
-      var pr = diaaAudio.play();
-      if (pr && pr.catch) { pr.catch(function () {}); }
-    } catch (e) {}
-  }
-
-  function diaaSay(advance) {
-    var list = LINES.diaa;
-    say(list[diaaIdx % list.length], null, 9000);
-    if (advance) { diaaIdx = (diaaIdx + 1) % list.length; }
   }
 
   function wearOutfit(id) {
     if (id !== 'base' && !findOutfit(id)) return;
-    if (id === worn) { say('ده اللي لابس أهو.', null, 4000); return; }
-    worn = id;
-    store(KEY_WORN, worn);
-    applyWorn();
+    if (id === wornId()) { say('ده اللي لابس أهو.', null, 4000); return; }
+    S.worn[S.active] = id;
+    saveSettings();
+    applyScene();
     renderWardrobe();
-    if (id === 'diaa') {
-      diaaIdx = 0;
-      playDiaa();
-      diaaSay(true);
-      return;
-    }
+    if (id === 'diaa') { return; }
     if (id === 'coat') { say('البالطو. دكتور ابن دكتور. جرب زرار الحقنة.', null, 6000); return; }
     say(id === 'base' ? LINES.wardrobeBase : pick(LINES.wardrobeWear), null, 5000);
   }
 
+  function deleteOutfit(id) {
+    var list = outfitList(), i;
+    for (i = 0; i < list.length; i++) {
+      if (list[i].id === id) {
+        dropAsset(list[i].key);
+        list.splice(i, 1);
+        break;
+      }
+    }
+    if (wornId() === id) { S.worn[S.active] = 'base'; }
+    saveSettings();
+    applyScene();
+    renderWardrobe();
+  }
+
+  function openWardrobe() {
+    if (!wardrobe) return;
+    wardrobe.hidden = false;
+    renderWardrobe();
+    say(LINES.wardrobeOpen, null, 5000);
+  }
+
+  function closeWardrobe() { if (wardrobe) { wardrobe.hidden = true; } }
+
+  function addOutfitFile(file) {
+    if (!file) return;
+    var list = outfitList();
+    if (list.length >= 8) { say(LINES.wardrobeFull); return; }
+    prepOutfit(file, function (data) {
+      if (!data) { say(LINES.wardrobeFail); return; }
+      var o = { id: 'o' + Date.now().toString(36), name: 'لبس ' + (list.length + 1), key: putImage(data) };
+      list.push(o);
+      S.worn[S.active] = o.id;
+      saveSettings();
+      applyScene();
+      renderWardrobe();
+      say(LINES.wardrobeAdd, null, 6000);
+    });
+  }
+
+  /* ---------- التصميم ---------- */
+  function applyDesign() {
+    var d = S.design || {};
+    if (markTitle) { markTitle.textContent = d.title || 'cantona'; }
+    if (markTag) { markTag.textContent = d.tagline || ''; }
+    try { document.title = d.title || 'cantona'; } catch (e) {}
+    var root = document.documentElement;
+    if (root && root.style && root.style.setProperty) {
+      root.style.setProperty('--wall-a', d.wallA || '#3e9a92');
+      root.style.setProperty('--wall-b', d.wallB || '#1f5f5a');
+      root.style.setProperty('--accent', d.accent || '#f0a04b');
+    }
+    applySceneBg();
+  }
+
+  /* ---------- الحقنة ---------- */
   function showAction(src, ms) {
     actionSprite = src;
     currentSrc = '';
@@ -912,27 +1251,11 @@
   }
 
   function syringe() {
-    if (worn !== 'coat') return;
+    if (activeChar() || wornId() !== 'coat') { return; }
     if (sleeping) { wake(); }
     showAction(ART.syringe, 6000);
     say(pickLine(LINES.syringe, 'syringe'), null, 6000);
   }
-
-  function deleteOutfit(id) {
-    outfits = outfits.filter(function (o) { return o.id !== id; });
-    saveOutfits();
-    if (worn === id) { worn = 'base'; store(KEY_WORN, 'base'); applyWorn(); }
-    renderWardrobe();
-  }
-
-  function openWardrobe() {
-    if (!wardrobe) return;
-    wardrobe.hidden = false;
-    renderWardrobe();
-    say(LINES.wardrobeOpen, null, 5000);
-  }
-
-  function closeWardrobe() { if (wardrobe) { wardrobe.hidden = true; } }
 
   function keyOut(data, w, h) {
     var i, k, x, y, p, a, trans = 0, total = w * h;
@@ -1044,20 +1367,326 @@
     img.src = url;
   }
 
-  function addOutfitFile(file) {
-    if (!file) return;
-    if (outfits.length >= 8) { say(LINES.wardrobeFull); return; }
-    prepOutfit(file, function (data) {
-      if (!data) { say(LINES.wardrobeFail); return; }
-      var o = { id: 'o' + Date.now().toString(36), name: 'لبس ' + (outfits.length + 1), data: data };
-      outfits.push(o);
-      var saved = saveOutfits();
-      worn = o.id;
-      store(KEY_WORN, worn);
-      applyWorn();
-      renderWardrobe();
-      say(saved ? LINES.wardrobeAdd : LINES.wardrobeFail, null, 6000);
+
+  /* ---------- الإعدادات: كل حاجة من جوه التطبيق ---------- */
+  var editorTab = 'design', dressTarget = 'base';
+
+  function el(tag, cls, txt) {
+    var n = document.createElement(tag);
+    if (cls) { n.className = cls; }
+    if (txt != null) { n.textContent = txt; }
+    return n;
+  }
+
+  function field(labelTxt, node) {
+    var w = el('label', 'edField');
+    w.appendChild(el('span', 'edLabel', labelTxt));
+    w.appendChild(node);
+    return w;
+  }
+
+  function textInput(value, placeholder) {
+    var i = document.createElement('input');
+    i.type = 'text';
+    i.value = value || '';
+    if (placeholder) { i.placeholder = placeholder; }
+    return i;
+  }
+
+  function fileInput(accept) {
+    var i = document.createElement('input');
+    i.type = 'file';
+    i.accept = accept || 'image/*';
+    return i;
+  }
+
+  function button(txt, cls, fn) {
+    var b = el('button', cls || 'edBtn', txt);
+    b.addEventListener('click', function (ev) { ev.stopPropagation(); fn(ev); });
+    return b;
+  }
+
+  function openEditor(tab) {
+    if (!editor) return;
+    editor.hidden = false;
+    if (tab) { editorTab = tab; }
+    renderEditor();
+  }
+
+  function closeEditor() { if (editor) { editor.hidden = true; } }
+
+  function renderEditor() {
+    if (!editorTabs || !editorBody) return;
+    var i, b;
+    for (i = 0; i < editorTabs.children.length; i++) {
+      b = editorTabs.children[i];
+      b.classList.toggle('on', b.dataset.tab === editorTab);
+    }
+    editorBody.innerHTML = '';
+    if (editorTab === 'design') { renderDesignTab(); }
+    else if (editorTab === 'chars') { renderCharsTab('main'); }
+    else if (editorTab === 'friends') { renderCharsTab('friends'); }
+    else if (editorTab === 'soft') { renderCharsTab('soft'); }
+    else if (editorTab === 'dress') { renderDressTab(); }
+  }
+
+  /* ---------- تبويب التصميم ---------- */
+  function renderDesignTab() {
+    var d = S.design;
+    var title = textInput(d.title, 'cantona');
+    var tag = textInput(d.tagline, 'future doctor with F grades');
+    var wallA = document.createElement('input');
+    wallA.type = 'color'; wallA.value = d.wallA || '#3e9a92';
+    var wallB = document.createElement('input');
+    wallB.type = 'color'; wallB.value = d.wallB || '#1f5f5a';
+    var accent = document.createElement('input');
+    accent.type = 'color'; accent.value = d.accent || '#f0a04b';
+
+    function live() {
+      d.title = title.value;
+      d.tagline = tag.value;
+      d.wallA = wallA.value;
+      d.wallB = wallB.value;
+      d.accent = accent.value;
+      applyDesign();
+    }
+    [title, tag].forEach(function (n) { n.addEventListener('input', live); });
+    [wallA, wallB, accent].forEach(function (n) { n.addEventListener('input', live); });
+
+    editorBody.appendChild(field('الاسم', title));
+    editorBody.appendChild(field('الجملة اللي تحته', tag));
+    var colors = el('div', 'edRow');
+    colors.appendChild(field('لون الخلفية', wallA));
+    colors.appendChild(field('لون الخلفية التاني', wallB));
+    colors.appendChild(field('لون الأزرار', accent));
+    editorBody.appendChild(colors);
+
+    var row = el('div', 'edRow');
+    row.appendChild(button('غيّر صورة الخلفية', 'edBtn', function () { if (bgInput) { bgInput.click(); } }));
+    row.appendChild(button('شيل صورة الخلفية', 'edBtn2', function () {
+      if (d.bgKey) { dropAsset(d.bgKey); d.bgKey = null; }
+      store(KEY_BG, '');
+      saveSettings();
+      applySceneBg();
+    }));
+    editorBody.appendChild(row);
+    editorBody.appendChild(el('p', 'edHint', 'الألوان بتتغير على طول. اضغط «تمام» تحت لما تخلص.'));
+  }
+
+  /* ---------- تبويب الشخصيات (بيشتغل لكل قسم) ---------- */
+  function renderCharsTab(secKey) {
+    var sec = S.sections[secKey];
+    editorBody.appendChild(el('h3', 'edH3', 'شخصيات: ' + SECTION_NAMES[secKey]));
+    editorBody.appendChild(el('p', 'edHint', 'كل شخصية ليها صورة (خلفيتها خضرا أو شفافة)، وصوت لو حبيت، وجمل بتكتبها سطر سطر، وخلفية لو عايز. ولما تختارها بتقف معاك، وكل دوسة عليها بتقول الجملة اللي بعدها.'));
+
+    if (!sec.characters.length) {
+      editorBody.appendChild(el('p', 'edHint', 'مفيش شخصيات هنا لسه.'));
+    }
+
+    sec.characters.forEach(function (c) {
+      var row = el('div', 'edItem');
+      var im = document.createElement('img');
+      im.src = charImg(c);
+      im.alt = '';
+      row.appendChild(im);
+      var info = el('div', 'edItemInfo');
+      info.appendChild(el('b', '', c.name || 'شخصية'));
+      info.appendChild(el('span', 'edSub', (c.lines || []).length + ' جملة' + (charSound(c) ? ' · ليها صوت' : '')));
+      row.appendChild(info);
+      row.appendChild(button('تعديل', 'edBtn', function () { renderCharForm(secKey, c); }));
+      if (!c.builtin) {
+        row.appendChild(button('امسح', 'edBtn2', function () {
+          var i;
+          for (i = 0; i < sec.characters.length; i++) {
+            if (sec.characters[i].id === c.id) { sec.characters.splice(i, 1); break; }
+          }
+          (c.outfits || []).forEach(function (o) { dropAsset(o.key); });
+          dropAsset(c.img); dropAsset(c.sound); dropAsset(c.bg);
+          if (S.cur[secKey] === c.id) { S.cur[secKey] = null; }
+          saveSettings(); applyScene(); renderSectionBar(); renderEditor();
+        }));
+      }
+      editorBody.appendChild(row);
     });
+
+    editorBody.appendChild(button('+ ضيف شخصية', 'outfitAdd', function () { renderCharForm(secKey, null); }));
+  }
+
+  function renderCharForm(secKey, c) {
+    editorBody.innerHTML = '';
+    var sec = S.sections[secKey];
+    var isNew = !c;
+    var draft = c ? JSON.parse(JSON.stringify(c)) : {
+      id: 'c' + Date.now().toString(36), name: '', img: null, imgSrc: null,
+      sound: null, soundSrc: null, lines: [], bg: null, solo: false, builtin: false, outfits: []
+    };
+
+    editorBody.appendChild(el('h3', 'edH3', isNew ? 'شخصية جديدة في ' + SECTION_NAMES[secKey] : 'تعديل: ' + (c.name || '')));
+
+    var name = textInput(draft.name, 'اسم الشخصية');
+    editorBody.appendChild(field('الاسم', name));
+
+    var imgState = el('span', 'edSub', draft.img || draft.imgSrc ? 'في صورة' : 'مفيش صورة');
+    var imgPick = fileInput('image/*');
+    imgPick.addEventListener('change', function () {
+      var f = imgPick.files && imgPick.files[0];
+      if (!f) return;
+      imgState.textContent = 'بنجهز الصورة...';
+      prepCharImage(f, function (data) {
+        if (!data) { imgState.textContent = 'الصورة دي مش طالعة، جرب تانية'; return; }
+        if (draft.img) { dropAsset(draft.img); }
+        draft.img = putImage(data);
+        draft.imgSrc = null;
+        imgState.textContent = 'الصورة اتظبطت';
+      });
+    });
+    editorBody.appendChild(field('الصورة', imgPick));
+    editorBody.appendChild(imgState);
+
+    var sndState = el('span', 'edSub', draft.sound || draft.soundSrc ? 'في صوت' : 'مفيش صوت');
+    var sndPick = fileInput('audio/*');
+    sndPick.addEventListener('change', function () {
+      var f = sndPick.files && sndPick.files[0];
+      if (!f) return;
+      if (draft.sound) { dropAsset(draft.sound); }
+      draft.sound = putAudio(f);
+      draft.soundSrc = null;
+      sndState.textContent = 'الصوت اتضاف';
+    });
+    editorBody.appendChild(field('الصوت (اختياري)', sndPick));
+    editorBody.appendChild(sndState);
+
+    var lines = document.createElement('textarea');
+    lines.rows = 6;
+    lines.value = (draft.lines || []).join('\n');
+    lines.placeholder = 'كل جملة في سطر';
+    editorBody.appendChild(field('الجمل (كل جملة في سطر)', lines));
+
+    var bgState = el('span', 'edSub', draft.bg ? 'في خلفية' : 'مفيش خلفية');
+    var bgPick = fileInput('image/*');
+    bgPick.addEventListener('change', function () {
+      var f = bgPick.files && bgPick.files[0];
+      if (!f) return;
+      bgState.textContent = 'بنجهز الخلفية...';
+      prepBackdrop(f, function (data) {
+        if (!data) { bgState.textContent = 'الصورة دي مش طالعة'; return; }
+        if (draft.bg) { dropAsset(draft.bg); }
+        draft.bg = putImage(data);
+        bgState.textContent = 'الخلفية اتظبطت';
+      });
+    });
+    editorBody.appendChild(field('خلفية الشخصية (اختياري)', bgPick));
+    editorBody.appendChild(bgState);
+
+    var row = el('div', 'edRow');
+    row.appendChild(button('حفظ', 'edBtn', function () {
+      draft.name = (name.value || '').trim() || 'شخصية';
+      draft.lines = (lines.value || '').split('\n').map(function (s) { return s.trim(); }).filter(function (s) { return s.length; });
+      if (isNew) { sec.characters.push(draft); }
+      else {
+        var i;
+        for (i = 0; i < sec.characters.length; i++) {
+          if (sec.characters[i].id === draft.id) { sec.characters[i] = draft; break; }
+        }
+      }
+      saveSettings();
+      if (S.active === secKey) { applyScene(); renderSectionBar(); }
+      renderEditor();
+    }));
+    row.appendChild(button('رجوع', 'edBtn2', function () { renderEditor(); }));
+    editorBody.appendChild(row);
+  }
+
+  /* ---------- تبويب اللبس ---------- */
+  function renderDressTab() {
+    var sec = activeSection();
+    var c = activeChar();
+    editorBody.appendChild(el('h3', 'edH3', 'اللبس في ' + SECTION_NAMES[S.active]));
+    editorBody.appendChild(el('p', 'edHint', 'اللبس بيتبع الشخصية اللي واقفة دلوقتي. غيّر الشخصية من شريط الأقسام تحت، وبعدين ضيف لبسها من هنا أو من الدولاب.'));
+
+    var who = el('div', 'edSub', c ? ('الشخصية الحالية: ' + c.name) : 'دلوقتي cantona لوحده');
+    editorBody.appendChild(who);
+
+    var grid = el('div', 'outfitGrid');
+    var list = outfitList(), i;
+    for (i = 0; i < list.length; i++) {
+      (function (o) {
+        var card = el('div', 'outfit');
+        var im = document.createElement('img');
+        im.src = outfitSrc(o);
+        im.alt = '';
+        var sp = el('span', '', o.name || 'لبس');
+        var del = el('button', 'outfitDel', '\u00d7');
+        del.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          dropAsset(o.key);
+          list.splice(i, 1);
+          if (wornId() === o.id) { S.worn[S.active] = 'base'; }
+          saveSettings(); applyScene(); renderEditor();
+        });
+        card.appendChild(del);
+        card.appendChild(im);
+        card.appendChild(sp);
+        editorBody.appendChild(grid);
+        grid.appendChild(card);
+      })(list[i]);
+    }
+    editorBody.appendChild(grid);
+    if (!list.length) { editorBody.appendChild(el('p', 'edHint', 'مفيش لبس لسه للشخصية دي.')); }
+
+    editorBody.appendChild(button('+ ضيف لبس من صورك', 'outfitAdd', function () {
+      if (outfitInput) { outfitInput.click(); }
+    }));
+    if (sec.characters.length) {
+      editorBody.appendChild(el('p', 'edHint', 'ملاحظة: «البالطو» و«حقنة» بتوع cantona نفسه، بيظهروا لما يكون لوحده.'));
+    }
+  }
+
+  /* ---------- تجهيز صور الشخصيات والخلفيات ---------- */
+  function prepCharImage(file, cb) {
+    var url;
+    try { url = URL.createObjectURL(file); } catch (e) { cb(null); return; }
+    var img = new Image();
+    img.onload = function () {
+      try {
+        var w = img.width, h = img.height, k;
+        if (h > 700) { k = 700 / h; w = Math.round(w * k); h = 700; }
+        var c = document.createElement('canvas');
+        c.width = Math.max(1, w); c.height = Math.max(1, h);
+        var x = c.getContext('2d');
+        if (!x) { cb(null); return; }
+        x.imageSmoothingEnabled = false;
+        x.drawImage(img, 0, 0, c.width, c.height);
+        var data = x.getImageData(0, 0, c.width, c.height);
+        keyOut(data.data, c.width, c.height);
+        x.putImageData(data, 0, 0);
+        try { URL.revokeObjectURL(url); } catch (e) {}
+        cb(c.toDataURL('image/png'));
+      } catch (e) { cb(null); }
+    };
+    img.onerror = function () { cb(null); };
+    img.src = url;
+  }
+
+  function prepBackdrop(file, cb) {
+    var url;
+    try { url = URL.createObjectURL(file); } catch (e) { cb(null); return; }
+    var img = new Image();
+    img.onload = function () {
+      try {
+        var w = img.width, h = img.height, k;
+        if (Math.max(w, h) > 1400) { k = 1400 / Math.max(w, h); w = Math.round(w * k); h = Math.round(h * k); }
+        var c = document.createElement('canvas');
+        c.width = Math.max(1, w); c.height = Math.max(1, h);
+        var x = c.getContext('2d');
+        if (!x) { cb(null); return; }
+        x.drawImage(img, 0, 0, c.width, c.height);
+        try { URL.revokeObjectURL(url); } catch (e) {}
+        cb(c.toDataURL('image/jpeg', 0.82));
+      } catch (e) { cb(null); }
+    };
+    img.onerror = function () { cb(null); };
+    img.src = url;
   }
 
   /* ---------- الأزرار ---------- */
@@ -1104,8 +1733,11 @@ on('btnSyringe', syringe);
       if (!file) return;
       shrink(file, function (dataUrl) {
         if (!dataUrl) { say(LINES.bgFail); return; }
-        applyBg(dataUrl);
-        if (!store(KEY_BG, dataUrl)) { say(LINES.bgRemember); } else { say(pick(LINES.bgOk)); }
+        if (S.design.bgKey) { dropAsset(S.design.bgKey); }
+        S.design.bgKey = putImage(dataUrl);
+        saveSettings();
+        applySceneBg();
+        say(pick(LINES.bgOk));
       });
       try { bgInput.value = ''; } catch (e) {}
     });
@@ -1116,7 +1748,7 @@ on('btnSyringe', syringe);
       if (sleeping) { wake(); return; }
       if (gameOn) return;
       if (djOn) { exitDj(); return; }
-      if (worn === 'diaa') { diaaSay(true); return; }
+      if (activeChar()) { charTap(); return; }
       tempPose('laugh', 1800);
       say(pick(LINES.poke), null, 5000);
     });
@@ -1145,10 +1777,147 @@ on('btnSyringe', syringe);
   window.addEventListener('orientationchange', function () { if (djOn) setTimeout(sizeDj, 350); });
 
   /* ---------- البداية ---------- */
-  var savedBg = load(KEY_BG);
-  if (savedBg) applyBg(savedBg);
+  function loadSettings() {
+    var raw = load(KEY_SET), v = null;
+    if (raw) { try { v = JSON.parse(raw); } catch (e) { v = null; } }
+    if (v && v.v === 2 && v.sections) { S = v; }
 
-  loadOutfits();
-  refreshPose();
-  say(LINES.greet, [{ label: 'تمام', act: hideBubble }], 12000);
+    S.design = S.design || {};
+    ['main', 'friends', 'soft'].forEach(function (k) {
+      if (!S.sections[k]) { S.sections[k] = { characters: [], outfits: [] }; }
+      if (!S.sections[k].characters) { S.sections[k].characters = []; }
+      if (!S.sections[k].outfits) { S.sections[k].outfits = []; }
+      S.sections[k].characters.forEach(function (c) {
+        if (!c.outfits) { c.outfits = []; }
+        if (!c.lines) { c.lines = []; }
+      });
+    });
+    if (!S.cur) { S.cur = { main: null, friends: null, soft: null }; }
+    if (!S.worn) { S.worn = { main: 'base', friends: 'base', soft: 'base' }; }
+    if (!S.active || !S.sections[S.active]) { S.active = 'main'; }
+
+    var main = S.sections.main;
+    var hasDiaa = false;
+    main.characters.forEach(function (c) { if (c.id === 'diaa') { hasDiaa = true; } });
+    if (!hasDiaa) { main.characters.unshift(diaaCharacter()); }
+
+    Object.keys(S.cur).forEach(function (k) {
+      var sec = S.sections[k];
+      if (S.cur[k] && !sec.characters.some(function (c) { return c.id === S.cur[k]; })) { S.cur[k] = null; }
+    });
+  }
+
+  function migrateOld() {
+    var raw = load('cantona.outfits.v1');
+    if (raw) {
+      try {
+        var arr = JSON.parse(raw) || [];
+        arr.forEach(function (o) {
+          if (o && o.data) {
+            S.sections.main.outfits.push({
+              id: o.id || ('o' + Date.now().toString(36)),
+              name: o.name || 'لبس',
+              key: putImage(o.data)
+            });
+          }
+        });
+      } catch (e) {}
+      try {
+        localStorage.removeItem('cantona.outfits.v1');
+        localStorage.removeItem('cantona.worn.v1');
+      } catch (e) {}
+    }
+    var bg = load(KEY_BG);
+    if (bg && bg.indexOf('data:') === 0) {
+      S.design.bgKey = putImage(bg);
+      try { localStorage.removeItem(KEY_BG); } catch (e) {}
+    }
+  }
+
+  function hydrateAssets() {
+    return DB.keys().then(function (keys) {
+      return Promise.all(keys.map(function (k) {
+        return DB.get(k).then(function (v) { return { k: k, v: v }; });
+      }));
+    }).then(function (rows) {
+      rows.forEach(function (r) {
+        var v = r.v;
+        if (!v || !v.kind) { return; }
+        if (v.kind === 'img') { ASSETS[r.k] = v.data; ASSET_KIND[r.k] = 'img'; }
+        else if (v.kind === 'audio') {
+          try { ASSETS[r.k] = URL.createObjectURL(v.data); } catch (e) { ASSETS[r.k] = ''; }
+          ASSET_KIND[r.k] = 'audio';
+        }
+      });
+    }).catch(function () {});
+  }
+
+  function switchSection(key) {
+    if (!S.sections[key]) { return; }
+    S.active = key;
+    saveSettings();
+    applyScene();
+    renderSectionBar();
+    renderWardrobe();
+    closePeople();
+    var c = activeChar();
+    say(c ? ('قسم ' + SECTION_NAMES[key] + '. ' + c.name + ' معاك.') : ('قسم ' + SECTION_NAMES[key] + '.'), null, 5000);
+  }
+
+  function wireEditor() {
+    if (settingsBtn) {
+      settingsBtn.addEventListener('click', function (ev) { ev.stopPropagation(); openEditor('design'); });
+    }
+    if (editorClose) {
+      editorClose.addEventListener('click', function (ev) { ev.stopPropagation(); saveSettings(); closeEditor(); });
+    }
+    if (editorTabs) {
+      [].slice.call(editorTabs.children).forEach(function (b) {
+        b.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          editorTab = b.dataset.tab;
+          renderEditor();
+        });
+      });
+    }
+    if (sectionBar) {
+      [].slice.call(sectionBar.children).forEach(function (b) {
+        b.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          if (b.dataset && b.dataset.sec) { switchSection(b.dataset.sec); }
+        });
+      });
+    }
+    if (peopleChip) {
+      peopleChip.addEventListener('click', function (ev) { ev.stopPropagation(); openPeople(); });
+    }
+    var peopleCloseBtn = $('peopleClose');
+    if (peopleCloseBtn) {
+      peopleCloseBtn.addEventListener('click', function (ev) { ev.stopPropagation(); closePeople(); });
+    }
+    if (people) {
+      people.addEventListener('click', function (ev) { if (ev.target === people) { closePeople(); } });
+    }
+    if (editor) {
+      editor.addEventListener('click', function (ev) { if (ev.target === editor) { saveSettings(); closeEditor(); } });
+    }
+  }
+
+  function boot() {
+    loadSettings();
+    if (!load(KEY_SET)) { migrateOld(); }
+    wireEditor();
+    applyDesign();
+    renderSectionBar();
+    applyScene();
+    saveSettings();
+    say(LINES.greet, [{ label: 'تمام', act: hideBubble }], 12000);
+    hydrateAssets().then(function () {
+      applyScene();
+      renderWardrobe();
+      renderSectionBar();
+    });
+  }
+
+  boot();
 })();

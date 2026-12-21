@@ -1,3 +1,4 @@
+:root { --wall-a: #3e9a92; --wall-b: #1f5f5a; --accent: #f0a04b; }
 [hidden] { display: none !important; }
 * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
@@ -6,7 +7,7 @@ html, body {
   height: 100%;
   overflow: hidden;
   overscroll-behavior: none;
-  background: #1b5350;
+  background: var(--wall-b);
   font-family: "SF Arabic", "Geeza Pro", "Segoe UI", system-ui, -apple-system, sans-serif;
   -webkit-user-select: none; user-select: none;
   touch-action: manipulation;
@@ -40,7 +41,7 @@ body.hasPhoto .photo::after {
   background:
     radial-gradient(120% 80% at 20% 10%, #6fb3aa 0%, rgba(111,179,170,0) 55%),
     radial-gradient(90% 70% at 85% 85%, #2c7d76 0%, rgba(44,125,118,0) 60%),
-    linear-gradient(160deg, #3e9a92 0%, #2c7d76 45%, #1f5f5a 100%);
+    linear-gradient(160deg, var(--wall-a) 0%, var(--wall-b) 100%);
 }
 .wall::after {
   content: "";
@@ -101,7 +102,7 @@ body.hasPhoto .mark em { opacity: .2; }
 }
 .chip .ico { font-size: 16px; }
 .chip.board {
-  background: #f0a04b;
+  background: var(--accent);
   font-variant-numeric: tabular-nums;
   letter-spacing: .5px;
   font-size: 16px;
@@ -214,7 +215,7 @@ body.hasPhoto .mark em { opacity: .2; }
   display: flex; align-items: center; justify-content: center;
 }
 .act:active { transform: translate(1px,2px); box-shadow: 2px 2px 0 rgba(0,0,0,.4); }
-.act.on { background: #f0a04b; }
+.act.on { background: var(--accent); }
 
 /* ---------- tap game ---------- */
 .gameLayer { position: fixed; inset: 0; z-index: 6; }
@@ -386,7 +387,7 @@ body.dj .petWrap { animation: none; }
 .wardrobeHead h2 { margin: 0; font-size: 22px; font-weight: 800; color: #14131a; }
 .wardrobeHead button {
   font-family: inherit; font-size: 16px; font-weight: 800; color: #14131a;
-  background: #f0a04b; border: 3px solid #14131a; box-shadow: 3px 3px 0 rgba(0,0,0,.35);
+  background: var(--accent); border: 3px solid #14131a; box-shadow: 3px 3px 0 rgba(0,0,0,.35);
   padding: 7px 14px; cursor: pointer;
 }
 .wardrobePreview {
@@ -412,7 +413,7 @@ body.dj .petWrap { animation: none; }
   cursor: pointer;
   display: flex; flex-direction: column; align-items: center; gap: 4px;
 }
-.outfit.on { background: #f0a04b; }
+.outfit.on { background: var(--accent); }
 .outfit img { height: 84px; width: auto; max-width: 100%; object-fit: contain; image-rendering: pixelated; }
 .outfit span { font-size: 13px; font-weight: 800; color: #14131a; text-align: center; line-height: 1.2; }
 .outfitDel {
@@ -435,4 +436,50 @@ body.dj .petWrap { animation: none; }
   grid-column: 1 / -1;
   background: #ffd166;
   height: 52px;
+}
+
+/* ---------- الأقسام: معايا / الأصدقاء / الحتة الطرية ---------- */
+.sectionBar { position: relative; z-index: 4; display: flex; flex-wrap: wrap; gap: 7px; padding: 8px 14px 0; }
+.chip.sec { cursor: pointer; font-size: 14px; padding: 6px 10px; background: #e8e2d4; }
+.chip.sec.on { background: var(--accent); }
+#peopleChip { margin-inline-start: auto; }
+
+/* ---------- الشخصية اللي واقفة معاه ---------- */
+#pal {
+  display: block; height: 340px; width: auto; max-width: 46vw; object-fit: contain;
+  image-rendering: pixelated; image-rendering: -webkit-optimize-contrast;
+  filter: drop-shadow(4px 6px 0 rgba(0,0,0,.28));
+}
+.petWrap.withPal #pet, .petWrap.withPal #pal { height: 268px; max-width: 44vw; }
+
+/* ---------- الإعدادات ---------- */
+.editor { position: fixed; inset: 0; z-index: 12; background: rgba(8,22,22,.9); display: flex; align-items: center; justify-content: center; padding: 12px; }
+.editorCard { width: min(720px, 97vw); max-height: 94vh; overflow-y: auto; -webkit-overflow-scrolling: touch; background: #fdf8ec; border: 4px solid #14131a; box-shadow: 6px 6px 0 rgba(0,0,0,.45); padding: 12px 14px 18px; }
+.editorHead { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.editorHead h2 { margin: 0; font-size: 22px; font-weight: 800; color: #14131a; }
+.editorHead button { font-family: inherit; font-size: 16px; font-weight: 800; color: #14131a; background: var(--accent); border: 3px solid #14131a; box-shadow: 3px 3px 0 rgba(0,0,0,.35); padding: 7px 14px; cursor: pointer; }
+.editorTabs { display: flex; gap: 6px; flex-wrap: wrap; margin: 12px 0 10px; }
+.edTab { font-family: inherit; font-size: 14px; font-weight: 800; color: #14131a; background: #e8e2d4; border: 3px solid #14131a; padding: 6px 10px; cursor: pointer; }
+.edTab.on { background: var(--accent); }
+.editorBody { display: flex; flex-direction: column; gap: 10px; }
+.edH3 { margin: 4px 0 0; font-size: 18px; font-weight: 800; color: #14131a; }
+.edHint { margin: 0; font-size: 13px; font-weight: 700; color: #4a4a4a; line-height: 1.5; }
+.edField { display: flex; flex-direction: column; gap: 5px; }
+.edLabel { font-size: 13px; font-weight: 800; color: #14131a; }
+.edField input[type=text], .edField textarea { font-family: inherit; font-size: 16px; font-weight: 700; color: #14131a; background: #fff; border: 3px solid #14131a; padding: 8px 10px; width: 100%; }
+.edField textarea { resize: vertical; line-height: 1.6; }
+.edField input[type=color] { width: 100%; height: 44px; border: 3px solid #14131a; background: #fff; padding: 2px; }
+.edField input[type=file] { font-family: inherit; font-size: 13px; font-weight: 700; }
+.edRow { display: flex; gap: 8px; flex-wrap: wrap; align-items: flex-end; }
+.edRow > .edField { flex: 1 1 120px; }
+.edBtn, .edBtn2 { font-family: inherit; font-size: 15px; font-weight: 800; color: #14131a; background: #6ef0c8; border: 3px solid #14131a; box-shadow: 3px 3px 0 rgba(0,0,0,.35); padding: 9px 14px; cursor: pointer; }
+.edBtn2 { background: #f3c3a1; }
+.edItem { display: flex; align-items: center; gap: 10px; background: #f1ece0; border: 3px solid #14131a; box-shadow: 3px 3px 0 rgba(0,0,0,.25); padding: 7px 9px; }
+.edItem img { height: 54px; width: auto; max-width: 60px; object-fit: contain; image-rendering: pixelated; }
+.edItemInfo { flex: 1 1 auto; display: flex; flex-direction: column; gap: 2px; }
+.edItemInfo b { font-size: 15px; color: #14131a; }
+.edSub { font-size: 12px; font-weight: 700; color: #555; }
+@media (max-width: 520px) {
+  .edTab { font-size: 13px; padding: 5px 8px; }
+  .chip.sec { font-size: 13px; padding: 5px 8px; }
 }

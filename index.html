@@ -24,8 +24,8 @@
 
 <div class="wall" aria-hidden="true">
   <div class="mark">
-    <span>cantona</span>
-    <em dir="ltr">future doctor with F grades</em>
+    <span id="markTitle">cantona</span>
+    <em id="markTag" dir="ltr">future doctor with F grades</em>
   </div>
 </div>
 
@@ -37,7 +37,15 @@
   <button class="chip act-mini" id="wardrobeBtn">دولاب</button>
   <button class="chip act-mini dj-mic" id="djMic" hidden>&#127908; الإيقاع</button>
   <button class="chip act-mini dj-exit" id="djExit" hidden>قفل الدي جي</button>
+  <button class="chip act-mini" id="settingsBtn" aria-label="الإعدادات">&#9881;&#65039;</button>
 </header>
+
+<div class="sectionBar" id="sectionBar">
+  <button class="chip sec" data-sec="main">معايا</button>
+  <button class="chip sec" data-sec="friends">الأصدقاء</button>
+  <button class="chip sec" data-sec="soft">الحتة الطرية</button>
+  <button class="chip act-mini" id="peopleChip">الناس</button>
+</div>
 
 <main class="stage" id="stage">
   <canvas class="djLights" id="djLights" aria-hidden="true"></canvas>
@@ -46,7 +54,7 @@
     <div class="bubbleBtns" id="bubbleBtns"></div>
   </div>
   <div class="petWrap" id="petWrap">
-    <div class="bounce" id="petBounce"><img id="pet" src="cantona-base.png" alt="cantona"></div>
+    <div class="bounce" id="petBounce"><img id="pet" src="cantona-base.png" alt="cantona"><img id="pal" alt="" hidden></div>
     <div class="booth" id="booth" hidden aria-hidden="true">
       <div class="booth-top"><span class="eq" id="eq"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></span></div>
       <div class="booth-body">
@@ -89,6 +97,35 @@
     <button class="outfitAdd" id="outfitAdd">+ ضيف لبس من صورك</button>
   </div>
 </div>
+
+<div class="wardrobe" id="people" hidden>
+  <div class="wardrobeCard">
+    <div class="wardrobeHead">
+      <h2>الناس</h2>
+      <button id="peopleClose">تمام</button>
+    </div>
+    <p class="wardrobeHint">اختار مين يقف معاك. وكل دوسة على الشخصية بتقول الجملة اللي بعدها.</p>
+    <div class="outfitGrid" id="peopleGrid"></div>
+  </div>
+</div>
+
+<div class="editor" id="editor" hidden>
+  <div class="editorCard">
+    <div class="editorHead">
+      <h2>الإعدادات</h2>
+      <button id="editorClose">تمام</button>
+    </div>
+    <div class="editorTabs" id="editorTabs">
+      <button class="edTab" data-tab="design">التصميم</button>
+      <button class="edTab" data-tab="chars">الشخصيات</button>
+      <button class="edTab" data-tab="dress">اللبس</button>
+      <button class="edTab" data-tab="friends">الأصدقاء</button>
+      <button class="edTab" data-tab="soft">الحتة الطرية</button>
+    </div>
+    <div class="editorBody" id="editorBody"></div>
+  </div>
+</div>
+
 <div class="gameLayer" id="gameLayer" hidden></div>
 
 <script src="cantona.js"></script>
