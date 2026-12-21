@@ -840,6 +840,66 @@
 
   function closeWardrobe() { if (wardrobe) { wardrobe.hidden = true; } }
 
+  function keyOut(data, w, h) {
+    var i, k, x, y, p, a, trans = 0, total = w * h;
+    for (i = 3; i < data.length; i += 4) { if (data[i] < 250) trans++; }
+    if (trans > total * 0.02) return false;
+
+    var sr = 0, sg = 0, sb = 0, n = 0;
+    var minR = 255, maxR = 0, minG = 255, maxG = 0, minB = 255, maxB = 0;
+    function sample(xx, yy) {
+      var kk = (yy * w + xx) * 4;
+      sr += data[kk]; sg += data[kk + 1]; sb += data[kk + 2]; n++;
+      if (data[kk] < minR) minR = data[kk];
+      if (data[kk] > maxR) maxR = data[kk];
+      if (data[kk + 1] < minG) minG = data[kk + 1];
+      if (data[kk + 1] > maxG) maxG = data[kk + 1];
+      if (data[kk + 2] < minB) minB = data[kk + 2];
+      if (data[kk + 2] > maxB) maxB = data[kk + 2];
+    }
+    for (x = 0; x < w; x++) { sample(x, 0); sample(x, h - 1); }
+    for (y = 0; y < h; y++) { sample(0, y); sample(w - 1, y); }
+    var br = sr / n, bg = sg / n, bb = sb / n;
+    var spread = Math.max(maxR - minR, maxG - minG, maxB - minB);
+    if (spread > 90) return false;
+
+    var tol = Math.max(45, spread * 1.2), tol2 = tol * tol;
+    var seen = new Uint8Array(total), stack = [];
+    function push(xx, yy) {
+      if (xx < 0 || yy < 0 || xx >= w || yy >= h) return;
+      var pp = yy * w + xx;
+      if (seen[pp]) return;
+      seen[pp] = 1;
+      stack.push(pp);
+    }
+    for (x = 0; x < w; x++) { push(x, 0); push(x, h - 1); }
+    for (y = 0; y < h; y++) { push(0, y); push(w - 1, y); }
+    while (stack.length) {
+      p = stack.pop(); k = p * 4;
+      var dr = data[k] - br, dg = data[k + 1] - bg, db = data[k + 2] - bb;
+      if (dr * dr + dg * dg + db * db > tol2) continue;
+      data[k + 3] = 0;
+      var px = p % w, py = (p - px) / w;
+      push(px + 1, py); push(px - 1, py); push(px, py + 1); push(px, py - 1);
+    }
+
+    var tolF = tol * 1.6, tolF2 = tolF * tolF;
+    for (y = 0; y < h; y++) {
+      for (x = 0; x < w; x++) {
+        p = y * w + x; k = p * 4;
+        if (data[k + 3] === 0) continue;
+        var edge = (x > 0 && data[(p - 1) * 4 + 3] === 0) ||
+                   (x < w - 1 && data[(p + 1) * 4 + 3] === 0) ||
+                   (y > 0 && data[(p - w) * 4 + 3] === 0) ||
+                   (y < h - 1 && data[(p + w) * 4 + 3] === 0);
+        if (!edge) continue;
+        var er = data[k] - br, eg = data[k + 1] - bg, eb = data[k + 2] - bb;
+        if (er * er + eg * eg + eb * eb < tolF2) data[k + 3] = 0;
+      }
+    }
+    return true;
+  }
+
   function prepOutfit(file, cb) {
     var url;
     try { url = URL.createObjectURL(file); } catch (e) { cb(null); return; }
@@ -857,7 +917,10 @@
         if (!x) { cb(null); return; }
         x.imageSmoothingEnabled = false;
         x.drawImage(img, 0, 0, w, h);
-        var d = x.getImageData(0, 0, w, h).data;
+        var imgData = x.getImageData(0, 0, w, h);
+        keyOut(imgData.data, w, h);
+        x.putImageData(imgData, 0, 0);
+        var d = imgData.data;
         var minX = w, minY = h, maxX = -1, maxY = -1, xx, yy, a;
         for (yy = 0; yy < h; yy++) {
           for (xx = 0; xx < w; xx++) {
