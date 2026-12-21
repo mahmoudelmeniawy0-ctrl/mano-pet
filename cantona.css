@@ -86,7 +86,7 @@ body.hasPhoto .mark em { opacity: .2; }
 
 /* ---------- top chips ---------- */
 .topbar {
-  position: relative; z-index: 4;
+  position: relative; z-index: 4; flex: 0 0 auto;
   display: flex; align-items: center; gap: 8px;
   padding: 12px 14px 0;
 }
@@ -439,7 +439,7 @@ body.dj .petWrap { animation: none; }
 }
 
 /* ---------- الأقسام: معايا / الأصدقاء / الحتة الطرية ---------- */
-.sectionBar { position: relative; z-index: 4; display: flex; flex-wrap: wrap; gap: 7px; padding: 8px 14px 0; }
+.sectionBar { position: relative; z-index: 4; flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 7px; padding: 8px 14px 0; }
 .chip.sec { cursor: pointer; font-size: 14px; padding: 6px 10px; background: #e8e2d4; }
 .chip.sec.on { background: var(--accent); }
 #peopleChip { margin-inline-start: auto; }
