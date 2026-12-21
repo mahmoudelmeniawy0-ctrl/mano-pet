@@ -7,7 +7,7 @@
     blink:  'cantona-base.png',
     coat:   'cantona-coat.png',
     syringe:'cantona-syringe.png',
-    diaa:   'cantona-diaa.png',
+    diaa:   'diaa.png',
     sleep:  'cantona-sleep.png',
     study:  'cantona-study.png',
     coffee: 'cantona-coffee.png',
@@ -176,7 +176,7 @@
   var outfits = [], worn = 'base', wornSprite = null;
   var PRESETS = [
     { id: 'coat', name: 'بالطو', src: 'cantona-coat.png' },
-    { id: 'diaa', name: 'ضياء العوضي', src: 'cantona-diaa.png' }
+    { id: 'diaa', name: 'ضياء العوضي', src: 'diaa.png' }
   ];
   var actionSprite = null, actionTimer = null, lastPick = {}, diaaIdx = 0, diaaAudio = null;
   var poseTimer = null, lineTimer = null, moodTimer = null, modeTimer = null;
