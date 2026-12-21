@@ -1,0 +1,64 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+<title>cantona</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="cantona">
+<meta name="theme-color" content="#1f5f5a">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="icon" href="icon.png">
+<link rel="preload" as="image" href="cantona-blink.png">
+<link rel="preload" as="image" href="cantona-sleep.png">
+<link rel="preload" as="image" href="cantona-study.png">
+<link rel="stylesheet" href="cantona.css">
+</head>
+<body>
+
+<div class="photo" id="photo" aria-hidden="true"></div>
+
+<div class="wall" aria-hidden="true">
+  <div class="mark">
+    <span>cantona</span>
+    <em dir="ltr">future doctor with F grades</em>
+  </div>
+</div>
+
+<header class="topbar">
+  <div class="chip stat" id="coffeeChip"><span class="ico">&#9749;</span><b id="coffeeCount">0</b></div>
+  <div class="chip board" id="focusChip" hidden><span class="ico">FOCUS</span><b id="focusTime">25:00</b></div>
+  <button class="chip act-mini" id="bgBtn" aria-label="غيّر الخلفية">خلفية</button>
+  <button class="chip act-mini" id="bgClear" aria-label="شيل الخلفية" hidden>&#10005;</button>
+</header>
+
+<main class="stage">
+  <div class="bubble" id="bubble" hidden>
+    <p id="bubbleText"></p>
+    <div class="bubbleBtns" id="bubbleBtns"></div>
+  </div>
+  <div class="petWrap" id="petWrap">
+    <img id="pet" src="cantona-idle.png" alt="cantona">
+  </div>
+  <div class="shelf" aria-hidden="true"></div>
+</main>
+
+<nav class="dock" aria-label="أزرار cantona">
+  <button class="act" id="btnCoffee">قهوة</button>
+  <button class="act" id="btnTea">شاي</button>
+  <button class="act" id="btnStudy">ذاكر</button>
+  <button class="act" id="btnMusic">أغاني</button>
+  <button class="act" id="btnMovie">فيلم</button>
+  <button class="act" id="btnHug">حضن</button>
+  <button class="act" id="btnGame">لعبة</button>
+  <button class="act" id="btnSleep">نوم</button>
+</nav>
+
+<input type="file" id="bgInput" accept="image/*" hidden>
+<div class="gameLayer" id="gameLayer" hidden></div>
+
+<script src="cantona.js"></script>
+</body>
+</html>
