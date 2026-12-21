@@ -1050,8 +1050,7 @@
       if (b.dataset && b.dataset.sec) { b.classList.toggle('on', b.dataset.sec === S.active); }
     }
     if (peopleChip) {
-      var c = activeChar();
-      peopleChip.textContent = c ? c.name : 'الناس';
+      peopleChip.textContent = 'مين معاك؟';
     }
   }
 
