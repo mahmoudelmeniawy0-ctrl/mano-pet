@@ -306,7 +306,9 @@
   var current = 'idle', currentSrc = '';
   var wornSprite = null;
   var BUILTIN_OUTFITS = [
-    { id: 'coat', name: 'بالطو', src: 'cantona-coat.png' }
+    { id: 'coat', name: 'بالطو', src: 'cantona-coat.png' },
+    { id: 'galabeyaWhite', name: 'الجلابية البيضا', src: 'galabeya-white-stand.png' },
+    { id: 'galabeyaBlack', name: 'الجلابية السودا', src: 'galabeya-black-stand.png' }
   ];
   var actionSprite = null, actionTimer = null, lastPick = {}, charIdx = {}, charAudio = null;
   var poseTimer = null, lineTimer = null, moodTimer = null, modeTimer = null;
@@ -325,6 +327,7 @@
   }
 
   function srcFor(name) {
+    if (praySprite) return praySprite;
     if (actionSprite) return actionSprite;
     var c = activeChar();
     if (c && c.solo) { return charSprite() || ART.idle; }
@@ -1432,6 +1435,8 @@
     else if (editorTab === 'friends') { renderCharsTab('friends'); }
     else if (editorTab === 'soft') { renderCharsTab('soft'); }
     else if (editorTab === 'dress') { renderDressTab(); }
+    else if (editorTab === 'pray') { renderPrayTab(); }
+    else if (editorTab === 'ai') { renderAiTab(); }
   }
 
   /* ---------- تبويب التصميم ---------- */
@@ -1502,6 +1507,7 @@
       info.appendChild(el('span', 'edSub', (c.lines || []).length + ' جملة' + (charSound(c) ? ' · ليها صوت' : '')));
       row.appendChild(info);
       row.appendChild(button('تعديل', 'edBtn', function () { renderCharForm(secKey, c); }));
+      if (typeof aiCharButton === 'function') { row.appendChild(aiCharButton(secKey, c)); }
       if (!c.builtin) {
         row.appendChild(button('امسح', 'edBtn2', function () {
           var i;
@@ -1898,6 +1904,380 @@
     setTimeout(function () { if (catHungry()) { catLastCry = 0; catTick(); } }, 1500);
   }
 
+  /* ---------- مواقيت الصلاة والتذكير ---------- */
+  function dsin(d) { return Math.sin(d * Math.PI / 180); }
+  function dcos(d) { return Math.cos(d * Math.PI / 180); }
+  function dtan(d) { return Math.tan(d * Math.PI / 180); }
+  function darcsin(x) { return Math.asin(Math.max(-1, Math.min(1, x))) * 180 / Math.PI; }
+  function darccos(x) { return Math.acos(Math.max(-1, Math.min(1, x))) * 180 / Math.PI; }
+  function darctan2(y, x) { return Math.atan2(y, x) * 180 / Math.PI; }
+  function darccot(x) { return Math.atan(1 / x) * 180 / Math.PI; }
+  function fixAngle(a) { a = a - 360 * Math.floor(a / 360); return a < 0 ? a + 360 : a; }
+  function fixHour(a) { a = a - 24 * Math.floor(a / 24); return a < 0 ? a + 24 : a; }
+
+  function julianDay(y, m, d) {
+    if (m <= 2) { y -= 1; m += 12; }
+    var A = Math.floor(y / 100), B = 2 - A + Math.floor(A / 4);
+    return Math.floor(365.25 * (y + 4716)) + Math.floor(30.6001 * (m + 1)) + d + B - 1524.5;
+  }
+
+  function sunPos(jd) {
+    var D = jd - 2451545.0;
+    var g = fixAngle(357.529 + 0.98560028 * D);
+    var q = fixAngle(280.459 + 0.98564736 * D);
+    var L = fixAngle(q + 1.915 * dsin(g) + 0.020 * dsin(2 * g));
+    var e = 23.439 - 0.00000036 * D;
+    var RA = darctan2(dcos(e) * dsin(L), dcos(L)) / 15;
+    return { decl: darcsin(dsin(e) * dsin(L)), eqt: q / 15 - fixHour(RA) };
+  }
+
+  function tzHoursAt(date) { return -date.getTimezoneOffset() / 60; }
+
+  function prayerTimes(date, lat, lng, params) {
+    var y = date.getFullYear(), m = date.getMonth() + 1, d = date.getDate();
+    var tz = tzHoursAt(new Date(y, m - 1, d, 12, 0, 0));
+    var jd = julianDay(y, m, d) - lng / (15 * 24);
+    var sp = sunPos(jd);
+    var noon = fixHour(12 - sp.eqt - lng / 15);
+    function T(angle) {
+      var c = (-dsin(angle) - dsin(sp.decl) * dsin(lat)) / (dcos(sp.decl) * dcos(lat));
+      return darccos(c) / 15;
+    }
+    var asrAngle = -darccot(params.asr + dtan(Math.abs(lat - sp.decl)));
+    var out = {
+      fajr: noon - T(params.fajr),
+      sunrise: noon - T(0.833),
+      dhuhr: noon,
+      asr: noon + T(asrAngle),
+      maghrib: noon + T(0.833),
+      isha: noon + T(params.isha)
+    };
+    var res = {};
+    Object.keys(out).forEach(function (k) { res[k] = fixHour(out[k] + tz); });
+    return res;
+  }
+
+  var PRAY_NAMES = { fajr: 'الفجر', sunrise: 'الشروق', dhuhr: 'الظهر', asr: 'العصر', maghrib: 'المغرب', isha: 'العشاء' };
+  var PRAY_ORDER = ['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha'];
+  var PRAY_PARAMS = { fajr: 19.5, isha: 17.5, asr: 1 };   // الهيئة المصرية العامة للمساحة
+  var ADHANS = [
+    { id: 'adhan-1.mp3', name: 'أذان ١' },
+    { id: 'adhan-2.mp3', name: 'أذان ٢' },
+    { id: 'adhan-3.mp3', name: 'أذان ٣' }
+  ];
+
+  var prayAudio = null, praySprite = null, prayFired = {}, prayTimer = null,
+      nabiLast = 0, istighfarLast = 0, prayerCache = null, prayerCacheDay = '';
+
+  function prayState() {
+    if (!S.prayer) { S.prayer = {}; }
+    var p = S.prayer;
+    if (typeof p.on !== 'boolean') { p.on = true; }
+    if (typeof p.sound !== 'boolean') { p.sound = true; }
+    if (!p.adhan) { p.adhan = 'adhan-1.mp3'; }
+    if (typeof p.nabi !== 'boolean') { p.nabi = true; }
+    if (typeof p.istighfar !== 'boolean') { p.istighfar = true; }
+    if (typeof p.lat !== 'number') { p.lat = 31.1387; }
+    if (typeof p.lng !== 'number') { p.lng = 30.6470; }
+    if (!p.city) { p.city = 'دسوق'; }
+    if (typeof p.nabiEvery !== 'number') { p.nabiEvery = 60; }
+    if (typeof p.istighfarEvery !== 'number') { p.istighfarEvery = 90; }
+    return p;
+  }
+
+  function todayTimes() {
+    var d = new Date();
+    var key = d.toDateString();
+    if (prayerCache && prayerCacheDay === key) { return prayerCache; }
+    var p = prayState();
+    prayerCache = prayerTimes(d, p.lat, p.lng, PRAY_PARAMS);
+    prayerCacheDay = key;
+    return prayerCache;
+  }
+
+  function hm(h) {
+    var t = Math.round(h * 60);
+    var hh = Math.floor(t / 60) % 24, mm = t % 60;
+    return (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm;
+  }
+
+  function nextPrayer() {
+    var t = todayTimes(), now = new Date();
+    var nowH = now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
+    var i, k;
+    for (i = 0; i < PRAY_ORDER.length; i++) {
+      k = PRAY_ORDER[i];
+      if (t[k] > nowH + 1 / 60) { return { key: k, at: t[k] }; }
+    }
+    return { key: 'fajr', at: t.fajr + 24 };
+  }
+
+  function playAdhan() {
+    var p = prayState();
+    if (!p.sound) { return; }
+    try {
+      if (prayAudio) { prayAudio.pause(); }
+      prayAudio = new Audio(p.adhan);
+      prayAudio.volume = 1;
+      var pr = prayAudio.play();
+      if (pr && pr.catch) { pr.catch(function () {}); }
+    } catch (e) {}
+  }
+
+  function stopAdhan() { try { if (prayAudio) { prayAudio.pause(); prayAudio.currentTime = 0; } } catch (e) {} }
+
+  function playNabiSound() {
+    try {
+      var a = new Audio('salat-alan-nabi.mp3');
+      var pr = a.play();
+      if (pr && pr.catch) { pr.catch(function () {}); }
+    } catch (e) {}
+  }
+
+  function galabeyaPraySrc() {
+    var w = wornId();
+    if (w === 'galabeyaBlack') { return 'galabeya-black-pray.png'; }
+    return 'galabeya-white-pray.png';
+  }
+
+  function startPrayer(name, key) {
+    var p = prayState();
+    praySprite = galabeyaPraySrc();
+    if (typeof refreshPose === 'function') { refreshPose(); }
+    say('وقت ' + name + ' يا محمود. قوم صلّي.', [{ label: 'صلّيت', act: endPrayer }], 60000);
+    playAdhan();
+    if (key) { prayFired[key] = true; }
+  }
+
+  function endPrayer() {
+    praySprite = null;
+    stopAdhan();
+    if (typeof refreshPose === 'function') { refreshPose(); }
+    say('ربنا يتقبل يا محمود.', null, 6000);
+  }
+
+  function prayTick() {
+    var p = prayState();
+    if (!p.on) { return; }
+    var t = todayTimes(), now = new Date();
+    var nowH = now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
+    var i, k;
+    for (i = 0; i < PRAY_ORDER.length; i++) {
+      k = PRAY_ORDER[i];
+      if (k === 'sunrise') { continue; }
+      if (nowH >= t[k] && nowH < t[k] + 2 / 60 && !prayFired[k + prayerCacheDay]) {
+        startPrayer(PRAY_NAMES[k], k + prayerCacheDay);
+        return;
+      }
+    }
+    if (p.nabi) {
+      var gap = p.nabiEvery * 60 * 1000;
+      if (!nabiLast) { nabiLast = Date.now(); }
+      if (Date.now() - nabiLast >= gap) {
+        nabiLast = Date.now();
+        playNabiSound();
+        say(pick(['صلّي على النبي ﷺ', 'صلّي على النبي يا محمود ﷺ', 'اللهم صلّ على محمد ﷺ']), null, 9000);
+        return;
+      }
+    }
+    if (p.istighfar) {
+      var gap2 = p.istighfarEvery * 60 * 1000;
+      if (!istighfarLast) { istighfarLast = Date.now(); }
+      if (Date.now() - istighfarLast >= gap2) {
+        istighfarLast = Date.now();
+        say(pick(['استغفر الله', 'استغفر الله العظيم', 'استغفر الله واتوب إليه']), null, 9000);
+      }
+    }
+  }
+
+  function askLocation() {
+    var p = prayState();
+    if (!navigator.geolocation) { return; }
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      p.lat = Math.round(pos.coords.latitude * 10000) / 10000;
+      p.lng = Math.round(pos.coords.longitude * 10000) / 10000;
+      prayerCache = null; prayerCacheDay = '';
+      saveSettings();
+      if (editor && !editor.hidden && editorTab === 'pray') { renderEditor(); }
+      say('ظبطت المواقيت على مكانك الحالي.', null, 5000);
+    }, function () {
+      say('مقدرتش أعرف مكانك. المواقيت محسوبة على ' + prayState().city + '.', null, 6000);
+    }, { timeout: 8000, maximumAge: 600000 });
+  }
+
+  /* ---------- تبويب الصلاة في الإعدادات ---------- */
+  function renderPrayTab() {
+    var p = prayState();
+    editorBody.appendChild(el('h3', 'edH3', 'الصلاة والتذكير'));
+    editorBody.appendChild(el('p', 'edHint', 'كانتونا بينبهك في وقت كل صلاة، وبيصلي بالجلابية. المواقيت محسوبة على مكانك.'));
+
+    var onBtn = button(p.on ? 'التذكير شغال ✓' : 'التذكير مقفول', 'edBtn', function () {
+      p.on = !p.on; saveSettings(); renderEditor();
+    });
+    var sndBtn = button(p.sound ? 'الأذان بصوت ✓' : 'الأذان من غير صوت', 'edBtn2', function () {
+      p.sound = !p.sound; saveSettings(); renderEditor();
+    });
+    var row = el('div', 'edRow');
+    row.appendChild(onBtn); row.appendChild(sndBtn);
+    row.appendChild(button('حدّد مكاني', 'edBtn2', function () { askLocation(); }));
+    editorBody.appendChild(row);
+
+    var t = todayTimes();
+    var list = el('div', 'prayTimes');
+    PRAY_ORDER.forEach(function (k) {
+      var item = el('div', 'prayTime');
+      item.appendChild(el('b', '', PRAY_NAMES[k]));
+      item.appendChild(el('span', '', hm(t[k])));
+      list.appendChild(item);
+    });
+    editorBody.appendChild(list);
+    editorBody.appendChild(el('p', 'edHint', 'المواقيت على ' + p.city + ' (' + p.lat.toFixed(2) + ', ' + p.lng.toFixed(2) + ').'));
+
+    var sel = document.createElement('select');
+    sel.className = 'edSelect';
+    ADHANS.forEach(function (a) {
+      var o = document.createElement('option');
+      o.value = a.id; o.textContent = a.name;
+      if (p.adhan === a.id) { o.selected = true; }
+      sel.appendChild(o);
+    });
+    sel.addEventListener('change', function () { p.adhan = sel.value; saveSettings(); playAdhan(); });
+    editorBody.appendChild(field('صوت الأذان', sel));
+
+    var r2 = el('div', 'edRow');
+    r2.appendChild(button('جرّب الأذان والصلاة', 'edBtn', function () { startPrayer('الظهر', null); }));
+    r2.appendChild(button('اسمع الصلاة على النبي', 'edBtn2', function () { playNabiSound(); say('صلّي على النبي ﷺ', null, 6000); }));
+    editorBody.appendChild(r2);
+
+    var r3 = el('div', 'edRow');
+    r3.appendChild(button(p.nabi ? 'الصلاة على النبي كل ساعة ✓' : 'الصلاة على النبي مقفولة', 'edBtn2', function () {
+      p.nabi = !p.nabi; saveSettings(); renderEditor();
+    }));
+    r3.appendChild(button(p.istighfar ? 'الاستغفار كل ساعة ونص ✓' : 'الاستغفار مقفول', 'edBtn2', function () {
+      p.istighfar = !p.istighfar; saveSettings(); renderEditor();
+    }));
+    editorBody.appendChild(r3);
+
+    var nb = textInput(String(p.nabiEvery), '60');
+    nb.type = 'number';
+    nb.addEventListener('change', function () { p.nabiEvery = Math.max(5, parseInt(nb.value, 10) || 60); saveSettings(); });
+    var ib = textInput(String(p.istighfarEvery), '90');
+    ib.type = 'number';
+    ib.addEventListener('change', function () { p.istighfarEvery = Math.max(5, parseInt(ib.value, 10) || 90); saveSettings(); });
+    var r4 = el('div', 'edRow');
+    r4.appendChild(field('كل كام دقيقة: الصلاة على النبي', nb));
+    r4.appendChild(field('كل كام دقيقة: الاستغفار', ib));
+    editorBody.appendChild(r4);
+  }
+
+  function prayBoot() {
+    prayState();
+    nabiLast = Date.now();
+    istighfarLast = Date.now();
+    setInterval(prayTick, 20000);
+    setTimeout(prayTick, 3000);
+  }
+
+  /* ---------- موديل الذكاء الاصطناعي ---------- */
+  var AI_MODELS = [
+    { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash (سريع ورخيص)' },
+    { id: 'gemini-2.5-flash-lite', name: 'Gemini 2.5 Flash Lite (أرخص)' },
+    { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro (أذكى وأغلى)' }
+  ];
+  var aiBusy = false;
+
+  function aiState() {
+    if (!S.ai) { S.ai = {}; }
+    var a = S.ai;
+    if (typeof a.on !== 'boolean') { a.on = false; }
+    if (!a.model) { a.model = 'gemini-2.5-flash'; }
+    if (typeof a.key !== 'string') { a.key = ''; }
+    return a;
+  }
+
+  function aiReady() { var a = aiState(); return a.on && a.key.length > 10; }
+
+  function aiAsk(character, userText) {
+    var a = aiState();
+    var sys = 'انت ' + (character.name || 'شخصية') + '، صاحب محمود المصري. اتكلم بالعامية المصرية، ردودك قصيرة (سطر أو سطرين)، ودمك خفيف. متقولش انك موديل ذكاء اصطناعي.';
+    var body = {
+      systemInstruction: { parts: [{ text: sys }] },
+      contents: [{ role: 'user', parts: [{ text: userText }] }],
+      generationConfig: { maxOutputTokens: 120, temperature: 0.9 }
+    };
+    return fetch('https://generativelanguage.googleapis.com/v1beta/models/' + a.model + ':generateContent?key=' + encodeURIComponent(a.key), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body)
+    }).then(function (r) { return r.json(); }).then(function (j) {
+      var t = '';
+      try { t = j.candidates[0].content.parts[0].text; } catch (e) { t = ''; }
+      return (t || '').trim();
+    });
+  }
+
+  function aiSpeak(c, prompt) {
+    if (!aiReady() || !c || !c.ai || aiBusy) { return false; }
+    aiBusy = true;
+    aiAsk(c, prompt || 'قول حاجة لمحمود').then(function (txt) {
+      aiBusy = false;
+      if (txt) { say(txt, null, 12000); } else { charLine(c, true); }
+    }).catch(function () {
+      aiBusy = false;
+      charLine(c, true);
+    });
+    return true;
+  }
+
+  function aiCharButton(secKey, c) {
+    var b = button((c.ai ? 'الموديل ✓' : 'الموديل ✗'), 'edBtn2', function () {
+      c.ai = !c.ai;
+      saveSettings();
+      renderEditor();
+    });
+    return b;
+  }
+
+  function renderAiTab() {
+    var a = aiState();
+    editorBody.appendChild(el('h3', 'edH3', 'موديل الذكاء الاصطناعي'));
+    editorBody.appendChild(el('p', 'edHint', 'لما تشغّله، الشخصيات اللي عليها علامة ✓ بترد بكلام من الموديل بدل الجمل الثابتة. محتاج مفتاح من جوجل (مجاني) عشان يشتغل.'));
+
+    editorBody.appendChild(button(a.on ? 'الموديل شغال على البرنامج كله ✓' : 'الموديل مقفول', 'edBtn', function () {
+      a.on = !a.on; saveSettings(); renderEditor();
+    }));
+
+    var keyIn = textInput(a.key, 'الصق مفتاح جوجل هنا');
+    keyIn.type = 'password';
+    keyIn.addEventListener('change', function () { a.key = keyIn.value.trim(); saveSettings(); });
+    editorBody.appendChild(field('مفتاح Google AI Studio', keyIn));
+
+    var sel = document.createElement('select');
+    sel.className = 'edSelect';
+    AI_MODELS.forEach(function (m) {
+      var o = document.createElement('option');
+      o.value = m.id; o.textContent = m.name;
+      if (a.model === m.id) { o.selected = true; }
+      sel.appendChild(o);
+    });
+    sel.addEventListener('change', function () { a.model = sel.value; saveSettings(); });
+    editorBody.appendChild(field('الموديل', sel));
+
+    editorBody.appendChild(el('p', 'edHint', aiReady() ? 'المفتاح متسجل والشكل جاهز.' : 'لسه محتاج مفتاح. هاته من aistudio.google.com/apikey والصقه فوق.'));
+
+    var row = el('div', 'edRow');
+    row.appendChild(button('جرّب رد من الموديل', 'edBtn2', function () {
+      var c = activeChar() || (activeSection().characters[0]);
+      if (!aiReady()) { say('الموديل لسه مش متظبط. هات المفتاح من الإعدادات.', null, 6000); return; }
+      if (!c) { say('مفيش شخصية واقفة أجرّب عليها.', null, 5000); return; }
+      if (!c.ai) { c.ai = true; saveSettings(); }
+      aiSpeak(c, 'قول لمحمود حاجة حلوة قصيرة');
+    }));
+    editorBody.appendChild(row);
+  }
+
+  function aiBoot() { aiState(); }
+
   /* ---------- الأزرار ---------- */
   function on(id, fn) {
     var el = $(id);
@@ -2120,6 +2500,8 @@ on('btnSyringe', syringe);
     renderSectionBar();
     applyScene();
     if (typeof catBoot === 'function') { catBoot(); }
+    if (typeof prayBoot === 'function') { prayBoot(); }
+    if (typeof aiBoot === 'function') { aiBoot(); }
     saveSettings();
     say(LINES.greet, [{ label: 'تمام', act: hideBubble }], 12000);
     hydrateAssets().then(function () {
