@@ -517,3 +517,13 @@ body.dj .petWrap { animation: none; }
   .petWrap.withPal #cat { height: 66px; }
   #catBowl { height: 36px; }
 }
+
+/* ---------- تاب الصلاة ---------- */
+.prayTimes { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin: 8px 0; }
+.prayTime { display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  background: #f1ece0; border: 3px solid #14131a; box-shadow: 2px 2px 0 rgba(0,0,0,.25);
+  padding: 6px 10px; font-weight: 800; color: #14131a; font-size: 15px; }
+.prayTime b { font-size: 15px; }
+.prayTime span { font-variant-numeric: tabular-nums; color: #2f6f6a; }
+.edSelect { font-family: inherit; font-size: 15px; font-weight: 800; color: #14131a; background: #fff;
+  border: 3px solid #14131a; padding: 8px 10px; width: 100%; }
