@@ -285,7 +285,7 @@ body.dj .mark em { opacity: .14; }
 
 .petWrap { isolation: isolate; }
 body.dj .petWrap { animation: none; }
-.bounce { display: flex; justify-content: center; transform-origin: bottom center; will-change: transform; }
+.bounce { display: flex; justify-content: center; align-items: flex-end; transform-origin: bottom center; will-change: transform; }
 
 .booth {
   position: absolute;
