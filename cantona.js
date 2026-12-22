@@ -2197,6 +2197,7 @@
     if (typeof a.on !== 'boolean') { a.on = false; }
     if (!aiModelOk(a.model)) { a.model = 'gemini-flash-lite-latest'; }
     if (typeof a.key !== 'string') { a.key = ''; }
+    if (typeof a.about !== 'string') { a.about = ''; }
     return a;
   }
 
@@ -2205,6 +2206,9 @@
   function aiAsk(character, userText) {
     var a = aiState();
     var sys = 'انت ' + (character.name || 'شخصية') + '، صاحب محمود المصري. اتكلم بالعامية المصرية، ردودك قصيرة (سطر أو سطرين)، ودمك خفيف. متقولش انك موديل ذكاء اصطناعي.';
+    if (a.about && a.about.trim()) {
+      sys += '\n\nحاجات محمود كتبها عشان تعرفها عنه واستخدمها في كلامك من غير ما تقول انه قالهالك: ' + a.about.trim().slice(0, 4000);
+    }
     var body = {
       systemInstruction: { parts: [{ text: sys }] },
       contents: [{ role: 'user', parts: [{ text: userText }] }],
@@ -2261,6 +2265,18 @@
     keyIn.type = 'password';
     keyIn.addEventListener('change', function () { a.key = keyIn.value.trim(); saveSettings(); });
     editorBody.appendChild(field('مفتاح Google AI Studio', keyIn));
+
+    var about = document.createElement('textarea');
+    about.className = 'edAbout';
+    about.rows = 5;
+    about.placeholder = 'اكتب هنا أي حاجة عايز الموديل يعرفها عنك: اسمك، كلية إيه، بتحب إيه، بتكره إيه، امتحاناتك، أصحابك...';
+    about.value = a.about || '';
+    about.addEventListener('input', function () {
+      a.about = about.value.slice(0, 4000);
+      saveSettings();
+    });
+    editorBody.appendChild(field('الموديل يعرف عنك', about));
+    editorBody.appendChild(el('p', 'edHint', 'الكلام ده بيتحفظ على الآيباد بس، وبيتبعت لجوجل مع كل رسالة عشان كانتونا يرد وهو فاهمك. سيبها فاضية لو مش عايز.'));
 
     var sel = document.createElement('select');
     sel.className = 'edSelect';
