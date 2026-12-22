@@ -998,6 +998,7 @@
     }
     if (btnSyringe) { btnSyringe.hidden = !(c === null && wornId() === 'coat'); }
     applySceneBg();
+    if (typeof catApply === 'function') { catApply(); }
     refreshPose();
   }
 
@@ -1070,6 +1071,10 @@
     none.appendChild(nsp);
     none.addEventListener('click', function (ev) { ev.stopPropagation(); selectChar(null); closePeople(); });
     peopleGrid.appendChild(none);
+
+    if (S.active === 'main' && typeof catPeopleCard === 'function') {
+      peopleGrid.appendChild(catPeopleCard());
+    }
 
     if (!list.length) {
       var empty = document.createElement('p');
@@ -1478,6 +1483,10 @@
     editorBody.appendChild(el('h3', 'edH3', 'شخصيات: ' + SECTION_NAMES[secKey]));
     editorBody.appendChild(el('p', 'edHint', 'كل شخصية ليها صورة (خلفيتها خضرا أو شفافة)، وصوت لو حبيت، وجمل بتكتبها سطر سطر، وخلفية لو عايز. ولما تختارها بتقف معاك، وكل دوسة عليها بتقول الجملة اللي بعدها.'));
 
+    if (secKey === 'main' && typeof catEditorBlock === 'function') {
+      editorBody.appendChild(catEditorBlock());
+    }
+
     if (!sec.characters.length) {
       editorBody.appendChild(el('p', 'edHint', 'مفيش شخصيات هنا لسه.'));
     }
@@ -1686,6 +1695,206 @@
     };
     img.onerror = function () { cb(null); };
     img.src = url;
+  }
+
+  /* ---------- ليو القط ---------- */
+  var CAT_ART = {
+    idle: 'cat-idle.png', tailup: 'cat-tailup.png', lookup: 'cat-lookup.png',
+    happy: 'cat-happy.png', sleep: 'cat-sleep.png', crouch: 'cat-crouch.png',
+    run: 'cat-run.png', jump: 'cat-jump.png', beg: 'cat-beg.png', wave: 'cat-wave.png',
+    cry: 'cat-cry.png', angry: 'cat-angry.png', surprise: 'cat-surprise.png',
+    eat: 'cat-eat.png', bowl: 'cat-bowl.png'
+  };
+  var CAT_HUNGER_MS = 12 * 60 * 1000;
+  var CAT_CRY_GAP_MS = 120 * 1000;
+  var CAT_MEOW = [
+    'ليو جعان يا محمود. حطله الأكل.',
+    'مياو. مياو. أنا مش لاقي حاجة آكلها.',
+    'ليو قاعد جنب الطبق ومستني.'
+  ];
+  var CAT_FED = [
+    'ليو أكل وشبع. شكرًا يا محمود.',
+    'خلص الأكل. ليو رجع مبسوط.'
+  ];
+  var CAT_PET = ['مياو.', 'ليو بيحبك.', 'خرخرة... ليو مبسوط.'];
+
+  var catAudio = null, catBusy = false, catLastCry = 0, catCryFlip = false, catPoseTimer = null, catHappyUntil = 0;
+
+  function catState() {
+    if (!S.cat) { S.cat = { on: true, fedAt: Date.now(), sound: null }; }
+    if (typeof S.cat.on !== 'boolean') { S.cat.on = true; }
+    if (!S.cat.fedAt) { S.cat.fedAt = Date.now(); }
+    return S.cat;
+  }
+
+  function catHungry() { return (Date.now() - catState().fedAt) >= CAT_HUNGER_MS; }
+
+  function catImg() { return $('cat'); }
+  function catBowl() { return $('catBowl'); }
+
+  function catPose(name) {
+    var im = catImg();
+    if (!im) return;
+    var src = CAT_ART[name] || CAT_ART.idle;
+    if (im.getAttribute('data-pose') === name) return;
+    im.setAttribute('data-pose', name);
+    im.src = src;
+  }
+
+  function catSoundSrc() { return assetUrl(catState().sound) || 'cat.mp3'; }
+
+  function catPlay() {
+    try {
+      var src = catSoundSrc();
+      if (catAudio && catAudio.dataset.src !== src) { catAudio.pause(); catAudio = null; }
+      if (!catAudio) { catAudio = new Audio(src); catAudio.preload = 'auto'; catAudio.dataset.src = src; }
+      try { catAudio.currentTime = 0; } catch (e) {}
+      var pr = catAudio.play();
+      if (pr && pr.catch) { pr.catch(function () {}); }
+    } catch (e) {}
+  }
+
+  function catSilence() { try { if (catAudio) { catAudio.pause(); } } catch (e) {} }
+
+  function catVisible() { return catState().on && S.active === 'main'; }
+
+  function catRefresh() {
+    var im = catImg(), bowl = catBowl();
+    if (!im) return;
+    var show = catVisible();
+    im.hidden = !show;
+    if (bowl) { bowl.hidden = !show || catBusy || !catHungry(); }
+    if (!show) { catSilence(); return; }
+    if (catBusy) return;
+    if (catHappyUntil && Date.now() < catHappyUntil) { catPose('happy'); return; }
+    if (catHungry()) {
+      catPose(catCryFlip ? 'surprise' : 'cry');
+    } else {
+      catPose('idle');
+    }
+  }
+
+  function catApply() { catRefresh(); }
+
+  function catTick() {
+    if (!catVisible() || catBusy) return;
+    if (!catHungry()) { catRefresh(); return; }
+    catCryFlip = !catCryFlip;
+    catPose(catCryFlip ? 'surprise' : 'cry');
+    var now = Date.now();
+    if (now - catLastCry >= CAT_CRY_GAP_MS) {
+      catLastCry = now;
+      catPlay();
+      say(pick(CAT_MEOW), null, 5000);
+    }
+  }
+
+  function catPet() {
+    if (!catVisible() || catBusy) return;
+    if (catHungry()) { catFeed(); return; }
+    catPlay();
+    catPose('happy');
+    catHappyUntil = Date.now() + 1500;
+    say(pick(CAT_PET), null, 3500);
+    if (catPoseTimer) { clearTimeout(catPoseTimer); }
+    catPoseTimer = setTimeout(function () { catPoseTimer = null; catHappyUntil = 0; if (!catBusy) { catRefresh(); } }, 1500);
+  }
+
+  function catFeed() {
+    var im = catImg();
+    if (!im || im.hidden || catBusy) return;
+    catBusy = true;
+    catSilence();
+    catPose('run');
+    var bowl = catBowl();
+    if (bowl) { bowl.hidden = true; }
+    setTimeout(function () {
+      catPose('eat');
+      setTimeout(function () {
+        catPose('happy');
+        catState().fedAt = Date.now();
+        saveSettings();
+        say(pick(CAT_FED), null, 4500);
+        setTimeout(function () {
+          catBusy = false;
+          catRefresh();
+        }, 900);
+      }, 3400);
+    }, 700);
+  }
+
+  /* كارت ليو في «مين معاك؟» */
+  function catPeopleCard() {
+    var on = catState().on;
+    var card = document.createElement('div');
+    card.className = 'outfit' + (on ? ' on' : '');
+    var im = document.createElement('img');
+    im.src = 'cat-card.png';
+    im.alt = '';
+    var sp = document.createElement('span');
+    sp.textContent = 'ليو';
+    card.appendChild(im);
+    card.appendChild(sp);
+    card.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      var c = catState();
+      c.on = !c.on;
+      saveSettings();
+      catApply();
+      closePeople();
+      if (c.on) { catPlay(); say(pick(CAT_PET), null, 3500); }
+    });
+    return card;
+  }
+
+  /* بلوك ليو في تاب الشخصيات */
+  function catEditorBlock() {
+    var c = catState();
+    var wrap = document.createElement('div');
+    wrap.appendChild(el('h3', 'edH3', 'ليو القط'));
+    wrap.appendChild(el('p', 'edHint', 'ليو بيقف معاك في «معايا». دوس عليه يطلع صوته ويبقى مبسوط، وبعد شوية بيجوع ويعيّط لحد ما تحطله الأكل. أول ما ياكل يسكت ويبقى مبسوط.'));
+    var row = el('div', 'edItem');
+    var im = document.createElement('img');
+    im.src = 'cat-card.png';
+    im.alt = '';
+    row.appendChild(im);
+    var info = el('div', 'edItemInfo');
+    info.appendChild(el('b', '', 'ليو'));
+    info.appendChild(el('span', 'edSub', 'صوته' + (c.sound ? ' (مغيّر)' : ' (الأصلي)')));
+    row.appendChild(info);
+    wrap.appendChild(row);
+
+    var sndPick = fileInput('audio/*');
+    sndPick.addEventListener('change', function () {
+      var f = sndPick.files && sndPick.files[0];
+      if (!f) return;
+      if (c.sound) { dropAsset(c.sound); }
+      c.sound = putAudio(f);
+      saveSettings();
+      renderEditor();
+    });
+    wrap.appendChild(field('غيّر صوت ليو', sndPick));
+
+    var btns = el('div', 'edRow');
+    btns.appendChild(button(c.on ? 'شيل ليو من قدامك' : 'خلّي ليو معاك', 'edBtn', function () {
+      var st = catState();
+      st.on = !st.on;
+      saveSettings();
+      catApply();
+      renderEditor();
+    }));
+    btns.appendChild(button('سمّع صوته', 'edBtn2', function () { catPlay(); }));
+    wrap.appendChild(btns);
+    return wrap;
+  }
+
+  function catBoot() {
+    var im = catImg(), bowl = catBowl();
+    catState();
+    if (im) { im.addEventListener('click', function (ev) { ev.stopPropagation(); catPet(); }); }
+    if (bowl) { bowl.addEventListener('click', function (ev) { ev.stopPropagation(); catFeed(); }); }
+    setInterval(catTick, 15000);
+    catApply();
   }
 
   /* ---------- الأزرار ---------- */
@@ -1909,6 +2118,7 @@ on('btnSyringe', syringe);
     applyDesign();
     renderSectionBar();
     applyScene();
+    if (typeof catBoot === 'function') { catBoot(); }
     saveSettings();
     say(LINES.greet, [{ label: 'تمام', act: hideBubble }], 12000);
     hydrateAssets().then(function () {
