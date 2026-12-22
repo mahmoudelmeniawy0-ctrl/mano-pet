@@ -20,7 +20,7 @@
 <link rel="preload" as="image" href="cat-cry.png">
 <link rel="preload" as="image" href="cat-eat.png">
 <link rel="preload" as="image" href="galabeya-white-stand.png">
-<link rel="stylesheet" href="cantona.css?v=8">
+<link rel="stylesheet" href="cantona.css?v=9">
 </head>
 <body>
 
@@ -74,6 +74,10 @@
   <div class="shelf" aria-hidden="true"></div>
 </main>
 
+<form class="chatBar" id="chatBar" hidden>
+  <input id="chatInput" type="text" placeholder="اكتب لكانتونة..." autocomplete="off" enterkeyhint="send">
+  <button type="submit">ابعت</button>
+</form>
 <nav class="dock" aria-label="أزرار cantona">
   <button class="act" id="btnCoffee">قهوة</button>
   <button class="act" id="btnTea">شاي</button>
@@ -134,6 +138,6 @@
 
 <div class="gameLayer" id="gameLayer" hidden></div>
 
-<script src="cantona.js?v=8"></script>
+<script src="cantona.js?v=9"></script>
 </body>
 </html>
