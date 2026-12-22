@@ -2840,6 +2840,1510 @@
       });
     }
   }
+  /* notes build 2026-12-22b */
+
+  /* ---------- الأزرار ---------- */
+  function on(id, fn) {
+    var el = $(id);
+    if (el) el.addEventListener('click', function (ev) { ev.stopPropagation(); fn(); });
+  }
+
+  on('btnCoffee', drinkCoffee);
+  on('btnTea', drinkTea);
+  on('btnStudy', toggleFocus);
+  on('btnMusic', toggleDj);
+  on('btnMovie', startMovie);
+  on('btnHug', hug);
+  on('btnGame', startGame);
+  on('btnSleep', toggleSleep);
+
+  on('bgBtn', function () { if (bgInput) bgInput.click(); });
+  on('bgClear', clearBg);
+on('djExit', exitDj);
+on('djMic', toggleDjMic);
+on('wardrobeBtn', openWardrobe);
+on('wardrobeClose', closeWardrobe);
+on('outfitAdd', function () { if (outfitInput) outfitInput.click(); });
+on('btnSyringe', syringe);
+
+  if (wardrobe) {
+    wardrobe.addEventListener('click', function (ev) {
+      if (ev.target === wardrobe) { closeWardrobe(); }
+    });
+  }
+
+  if (outfitInput) {
+    outfitInput.addEventListener('change', function () {
+      var f = outfitInput.files && outfitInput.files[0];
+      addOutfitFile(f);
+      try { outfitInput.value = ''; } catch (e) {}
+    });
+  }
+
+  if (bgInput) {
+    bgInput.addEventListener('change', function () {
+      var file = bgInput.files && bgInput.files[0];
+      if (!file) return;
+      shrink(file, function (dataUrl) {
+        if (!dataUrl) { say(LINES.bgFail); return; }
+        if (S.design.bgKey) { dropAsset(S.design.bgKey); }
+        S.design.bgKey = putImage(dataUrl);
+        saveSettings();
+        applySceneBg();
+        say(pick(LINES.bgOk));
+      });
+      try { bgInput.value = ''; } catch (e) {}
+    });
+  }
+
+  if (petWrap) {
+    petWrap.addEventListener('click', function () {
+      if (sleeping) { wake(); return; }
+      if (gameOn) return;
+      if (djOn) { exitDj(); return; }
+      if (activeChar()) { charTap(); return; }
+      if (typeof aiPetTap === 'function' && aiPetTap()) { return; }
+      tempPose('laugh', 1800);
+      say(pick(LINES.poke), null, 5000);
+    });
+  }
+
+  /* ---------- الدايرة ---------- */
+  setInterval(function () {
+    if (sleeping || gameOn) return;
+    if (current !== 'idle') return;
+    setPose('blink');
+    setTimeout(function () { if (current === 'blink') setPose('idle'); }, 140);
+  }, 4200);
+
+  setInterval(chatter, 12000);
+
+  setInterval(function () {
+    if (sleeping || gameOn || mode !== 'idle') return;
+    if (!bubble.hidden) return;
+    say(LINES.checkin, [
+      { label: 'أكلت', act: function () { say(LINES.ate); } },
+      { label: 'لسه', act: function () { say(LINES.notAte); } }
+    ], 20000);
+  }, 150000);
+
+  window.addEventListener('resize', function () { if (djOn) sizeDj(); });
+  window.addEventListener('orientationchange', function () { if (djOn) setTimeout(sizeDj, 350); });
+
+  /* ---------- البداية ---------- */
+  function loadSettings() {
+    var raw = load(KEY_SET), v = null;
+    if (raw) { try { v = JSON.parse(raw); } catch (e) { v = null; } }
+    if (v && v.v === 2 && v.sections) { S = v; }
+
+    S.design = S.design || {};
+    ['main', 'friends', 'soft'].forEach(function (k) {
+      if (!S.sections[k]) { S.sections[k] = { characters: [], outfits: [] }; }
+      if (!S.sections[k].characters) { S.sections[k].characters = []; }
+      if (!S.sections[k].outfits) { S.sections[k].outfits = []; }
+      S.sections[k].characters.forEach(function (c) {
+        if (!c.outfits) { c.outfits = []; }
+        if (!c.lines) { c.lines = []; }
+      });
+    });
+    if (!S.cur) { S.cur = { main: null, friends: null, soft: null }; }
+    if (!S.worn) { S.worn = { main: 'base', friends: 'base', soft: 'base' }; }
+    if (!S.active || !S.sections[S.active]) { S.active = 'main'; }
+
+    var main = S.sections.main;
+    var hasDiaa = false;
+    main.characters.forEach(function (c) { if (c.id === 'diaa') { hasDiaa = true; } });
+    if (!hasDiaa) { main.characters.unshift(diaaCharacter()); }
+
+    Object.keys(S.cur).forEach(function (k) {
+      var sec = S.sections[k];
+      if (S.cur[k] && !sec.characters.some(function (c) { return c.id === S.cur[k]; })) { S.cur[k] = null; }
+    });
+  }
+
+  function migrateOld() {
+    var raw = load('cantona.outfits.v1');
+    if (raw) {
+      try {
+        var arr = JSON.parse(raw) || [];
+        arr.forEach(function (o) {
+          if (o && o.data) {
+            S.sections.main.outfits.push({
+              id: o.id || ('o' + Date.now().toString(36)),
+              name: o.name || 'لبس',
+              key: putImage(o.data)
+            });
+          }
+        });
+      } catch (e) {}
+      try {
+        localStorage.removeItem('cantona.outfits.v1');
+        localStorage.removeItem('cantona.worn.v1');
+      } catch (e) {}
+    }
+    var bg = load(KEY_BG);
+    if (bg && bg.indexOf('data:') === 0) {
+      S.design.bgKey = putImage(bg);
+      try { localStorage.removeItem(KEY_BG); } catch (e) {}
+    }
+  }
+
+  function hydrateAssets() {
+    return DB.keys().then(function (keys) {
+      return Promise.all(keys.map(function (k) {
+        return DB.get(k).then(function (v) { return { k: k, v: v }; });
+      }));
+    }).then(function (rows) {
+      rows.forEach(function (r) {
+        var v = r.v;
+        if (!v || !v.kind) { return; }
+        if (v.kind === 'img') { ASSETS[r.k] = v.data; ASSET_KIND[r.k] = 'img'; }
+        else if (v.kind === 'audio') {
+          try { ASSETS[r.k] = URL.createObjectURL(v.data); } catch (e) { ASSETS[r.k] = ''; }
+          ASSET_KIND[r.k] = 'audio';
+        }
+      });
+    }).catch(function () {});
+  }
+
+  function switchSection(key) {
+    if (!S.sections[key]) { return; }
+    S.active = key;
+    saveSettings();
+    applyScene();
+    renderSectionBar();
+    renderWardrobe();
+    closePeople();
+    var c = activeChar();
+    say(c ? ('قسم ' + SECTION_NAMES[key] + '. ' + c.name + ' معاك.') : ('قسم ' + SECTION_NAMES[key] + '.'), null, 5000);
+  }
+
+  function wireEditor() {
+    if (settingsBtn) {
+      settingsBtn.addEventListener('click', function (ev) { ev.stopPropagation(); openEditor('design'); });
+    }
+    if (editorClose) {
+      editorClose.addEventListener('click', function (ev) { ev.stopPropagation(); saveSettings(); closeEditor(); });
+    }
+    if (editorTabs) {
+      [].slice.call(editorTabs.children).forEach(function (b) {
+        b.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          editorTab = b.dataset.tab;
+          renderEditor();
+        });
+      });
+    }
+    if (sectionBar) {
+      [].slice.call(sectionBar.children).forEach(function (b) {
+        b.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          if (b.dataset && b.dataset.sec) { switchSection(b.dataset.sec); }
+        });
+      });
+    }
+    if (peopleChip) {
+      peopleChip.addEventListener('click', function (ev) { ev.stopPropagation(); openPeople(); });
+    }
+    var peopleCloseBtn = $('peopleClose');
+    if (peopleCloseBtn) {
+      peopleCloseBtn.addEventListener('click', function (ev) { ev.stopPropagation(); closePeople(); });
+    }
+    if (people) {
+      people.addEventListener('click', function (ev) { if (ev.target === people) { closePeople(); } });
+    }
+    if (editor) {
+      editor.addEventListener('click', function (ev) { if (ev.target === editor) { saveSettings(); closeEditor(); } });
+    }
+  }
+
+  function boot() {
+    loadSettings();
+    if (!load(KEY_SET)) { migrateOld(); }
+    wireEditor();
+    applyDesign();
+    renderSectionBar();
+    applyScene();
+    if (typeof catBoot === 'function') { catBoot(); }
+    if (typeof prayBoot === 'function') { prayBoot(); }
+    if (typeof aiBoot === 'function') { aiBoot(); }
+    if (typeof notesBoot === 'function') { notesBoot(); }
+    saveSettings();
+    say(LINES.greet, [{ label: 'تمام', act: hideBubble }], 12000);
+    hydrateAssets().then(function () {
+      applyScene();
+      renderWardrobe();
+      renderSectionBar();
+    });
+  }
+
+  boot();
+})();
+
+    var bgState = el('span', 'edSub', draft.bg ? 'في خلفية' : 'مفيش خلفية');
+    var bgPick = fileInput('image/*');
+    bgPick.addEventListener('change', function () {
+      var f = bgPick.files && bgPick.files[0];
+      if (!f) return;
+      bgState.textContent = 'بنجهز الخلفية...';
+      prepBackdrop(f, function (data) {
+        if (!data) { bgState.textContent = 'الصورة دي مش طالعة'; return; }
+        if (draft.bg) { dropAsset(draft.bg); }
+        draft.bg = putImage(data);
+        bgState.textContent = 'الخلفية اتظبطت';
+      });
+    });
+    editorBody.appendChild(field('خلفية الشخصية (اختياري)', bgPick));
+    editorBody.appendChild(bgState);
+
+    var row = el('div', 'edRow');
+    row.appendChild(button('حفظ', 'edBtn', function () {
+      draft.name = (name.value || '').trim() || 'شخصية';
+      draft.lines = (lines.value || '').split('\n').map(function (s) { return s.trim(); }).filter(function (s) { return s.length; });
+      if (isNew) { sec.characters.push(draft); }
+      else {
+        var i;
+        for (i = 0; i < sec.characters.length; i++) {
+          if (sec.characters[i].id === draft.id) { sec.characters[i] = draft; break; }
+        }
+      }
+      saveSettings();
+      if (S.active === secKey) { applyScene(); renderSectionBar(); }
+      renderEditor();
+    }));
+    row.appendChild(button('رجوع', 'edBtn2', function () { renderEditor(); }));
+    editorBody.appendChild(row);
+  }
+
+  /* ---------- تبويب اللبس ---------- */
+  function renderDressTab() {
+    var sec = activeSection();
+    var c = activeChar();
+    editorBody.appendChild(el('h3', 'edH3', 'اللبس في ' + SECTION_NAMES[S.active]));
+    editorBody.appendChild(el('p', 'edHint', 'اللبس بيتبع الشخصية اللي واقفة دلوقتي. غيّر الشخصية من شريط الأقسام تحت، وبعدين ضيف لبسها من هنا أو من الدولاب.'));
+
+    var who = el('div', 'edSub', c ? ('الشخصية الحالية: ' + c.name) : 'دلوقتي cantona لوحده');
+    editorBody.appendChild(who);
+
+    var grid = el('div', 'outfitGrid');
+    var list = outfitList(), i;
+    for (i = 0; i < list.length; i++) {
+      (function (o) {
+        var card = el('div', 'outfit');
+        var im = document.createElement('img');
+        im.src = outfitSrc(o);
+        im.alt = '';
+        var sp = el('span', '', o.name || 'لبس');
+        var del = el('button', 'outfitDel', '\u00d7');
+        del.addEventListener('click', function (ev) {
+          ev.stopPropagation();
+          dropAsset(o.key);
+          list.splice(i, 1);
+          if (wornId() === o.id) { S.worn[S.active] = 'base'; }
+          saveSettings(); applyScene(); renderEditor();
+        });
+        card.appendChild(del);
+        card.appendChild(im);
+        card.appendChild(sp);
+        editorBody.appendChild(grid);
+        grid.appendChild(card);
+      })(list[i]);
+    }
+    editorBody.appendChild(grid);
+    if (!list.length) { editorBody.appendChild(el('p', 'edHint', 'مفيش لبس لسه للشخصية دي.')); }
+
+    editorBody.appendChild(button('+ ضيف لبس من صورك', 'outfitAdd', function () {
+      if (outfitInput) { outfitInput.click(); }
+    }));
+    if (sec.characters.length) {
+      editorBody.appendChild(el('p', 'edHint', 'ملاحظة: «البالطو» و«حقنة» بتوع cantona نفسه، بيظهروا لما يكون لوحده.'));
+    }
+  }
+
+  /* ---------- تجهيز صور الشخصيات والخلفيات ---------- */
+  function prepCharImage(file, cb) {
+    var url;
+    try { url = URL.createObjectURL(file); } catch (e) { cb(null); return; }
+    var img = new Image();
+    img.onload = function () {
+      try {
+        var w = img.width, h = img.height, k;
+        if (h > 700) { k = 700 / h; w = Math.round(w * k); h = 700; }
+        var c = document.createElement('canvas');
+        c.width = Math.max(1, w); c.height = Math.max(1, h);
+        var x = c.getContext('2d');
+        if (!x) { cb(null); return; }
+        x.imageSmoothingEnabled = false;
+        x.drawImage(img, 0, 0, c.width, c.height);
+        var data = x.getImageData(0, 0, c.width, c.height);
+        keyOut(data.data, c.width, c.height);
+        x.putImageData(data, 0, 0);
+        try { URL.revokeObjectURL(url); } catch (e) {}
+        cb(c.toDataURL('image/png'));
+      } catch (e) { cb(null); }
+    };
+    img.onerror = function () { cb(null); };
+    img.src = url;
+  }
+
+  function prepBackdrop(file, cb) {
+    var url;
+    try { url = URL.createObjectURL(file); } catch (e) { cb(null); return; }
+    var img = new Image();
+    img.onload = function () {
+      try {
+        var w = img.width, h = img.height, k;
+        if (Math.max(w, h) > 1400) { k = 1400 / Math.max(w, h); w = Math.round(w * k); h = Math.round(h * k); }
+        var c = document.createElement('canvas');
+        c.width = Math.max(1, w); c.height = Math.max(1, h);
+        var x = c.getContext('2d');
+        if (!x) { cb(null); return; }
+        x.drawImage(img, 0, 0, c.width, c.height);
+        try { URL.revokeObjectURL(url); } catch (e) {}
+        cb(c.toDataURL('image/jpeg', 0.82));
+      } catch (e) { cb(null); }
+    };
+    img.onerror = function () { cb(null); };
+    img.src = url;
+  }
+
+  /* ---------- ليو القط ---------- */
+  var CAT_ART = {
+    idle: 'cat-idle.png', tailup: 'cat-tailup.png', lookup: 'cat-lookup.png',
+    happy: 'cat-happy.png', sleep: 'cat-sleep.png', crouch: 'cat-crouch.png',
+    run: 'cat-run.png', jump: 'cat-jump.png', beg: 'cat-beg.png', wave: 'cat-wave.png',
+    cry: 'cat-cry.png', angry: 'cat-angry.png', surprise: 'cat-surprise.png',
+    eat: 'cat-eat.png', bowl: 'cat-bowl.png'
+  };
+  var CAT_HUNGER_MS = 12 * 60 * 1000;
+  var CAT_CRY_GAP_MS = 120 * 1000;
+  var CAT_MEOW = [
+    'ليو جعان يا محمود. حطله الأكل.',
+    'مياو. مياو. أنا مش لاقي حاجة آكلها.',
+    'ليو قاعد جنب الطبق ومستني.'
+  ];
+  var CAT_FED = [
+    'ليو أكل وشبع. شكرًا يا محمود.',
+    'خلص الأكل. ليو رجع مبسوط.'
+  ];
+  var CAT_PET = ['مياو.', 'ليو بيحبك.', 'خرخرة... ليو مبسوط.'];
+
+  var catAudio = null, catBusy = false, catLastCry = 0, catCryFlip = false, catPoseTimer = null, catHappyUntil = 0;
+
+  function catState() {
+    if (!S.cat) { S.cat = { on: true, fedAt: Date.now(), sound: null }; }
+    if (typeof S.cat.on !== 'boolean') { S.cat.on = true; }
+    if (!S.cat.fedAt) { S.cat.fedAt = Date.now(); }
+    return S.cat;
+  }
+
+  function catHungry() { return (Date.now() - catState().fedAt) >= CAT_HUNGER_MS; }
+
+  function catImg() { return $('cat'); }
+  function catBowl() { return $('catBowl'); }
+
+  function catPose(name) {
+    var im = catImg();
+    if (!im) return;
+    var src = CAT_ART[name] || CAT_ART.idle;
+    if (im.getAttribute('data-pose') === name) return;
+    im.setAttribute('data-pose', name);
+    im.src = src;
+  }
+
+  function catSoundSrc() { return assetUrl(catState().sound) || 'cat.mp3'; }
+
+  function catPlay() {
+    try {
+      var src = catSoundSrc();
+      if (catAudio && catAudio.dataset.src !== src) { catAudio.pause(); catAudio = null; }
+      if (!catAudio) { catAudio = new Audio(src); catAudio.preload = 'auto'; catAudio.dataset.src = src; }
+      try { catAudio.currentTime = 0; } catch (e) {}
+      var pr = catAudio.play();
+      if (pr && pr.catch) { pr.catch(function () {}); }
+    } catch (e) {}
+  }
+
+  function catSilence() { try { if (catAudio) { catAudio.pause(); } } catch (e) {} }
+
+  function catVisible() { return catState().on && S.active === 'main'; }
+
+  function catRefresh() {
+    var im = catImg(), bowl = catBowl();
+    if (!im) return;
+    var show = catVisible();
+    im.hidden = !show;
+    if (bowl) { bowl.hidden = !show || catBusy || !catHungry(); }
+    if (!show) { catSilence(); return; }
+    if (catBusy) return;
+    if (catHappyUntil && Date.now() < catHappyUntil) { catPose('happy'); return; }
+    if (catHungry()) {
+      catPose(catCryFlip ? 'surprise' : 'cry');
+    } else {
+      catPose('idle');
+    }
+  }
+
+  function catApply() { catRefresh(); }
+
+  function catTick() {
+    if (!catVisible() || catBusy) return;
+    if (!catHungry()) { catRefresh(); return; }
+    catCryFlip = !catCryFlip;
+    catPose(catCryFlip ? 'surprise' : 'cry');
+    var now = Date.now();
+    if (now - catLastCry >= CAT_CRY_GAP_MS) {
+      catLastCry = now;
+      catPlay();
+      say(pick(CAT_MEOW), null, 5000);
+    }
+  }
+
+  function catPet() {
+    if (!catVisible() || catBusy) return;
+    if (catHungry()) { catFeed(); return; }
+    catPlay();
+    catPose('happy');
+    catHappyUntil = Date.now() + 1500;
+    say(pick(CAT_PET), null, 3500);
+    if (catPoseTimer) { clearTimeout(catPoseTimer); }
+    catPoseTimer = setTimeout(function () { catPoseTimer = null; catHappyUntil = 0; if (!catBusy) { catRefresh(); } }, 1500);
+  }
+
+  function catFeed() {
+    var im = catImg();
+    if (!im || im.hidden || catBusy) return;
+    catBusy = true;
+    catSilence();
+    catPose('run');
+    var bowl = catBowl();
+    if (bowl) { bowl.hidden = true; }
+    setTimeout(function () {
+      catPose('eat');
+      setTimeout(function () {
+        catPose('happy');
+        catState().fedAt = Date.now();
+        saveSettings();
+        say(pick(CAT_FED), null, 4500);
+        setTimeout(function () {
+          catBusy = false;
+          catRefresh();
+        }, 900);
+      }, 3400);
+    }, 700);
+  }
+
+  /* كارت ليو في «مين معاك؟» */
+  function catPeopleCard() {
+    var on = catState().on;
+    var card = document.createElement('div');
+    card.className = 'outfit' + (on ? ' on' : '');
+    var im = document.createElement('img');
+    im.src = 'cat-card.png';
+    im.alt = '';
+    var sp = document.createElement('span');
+    sp.textContent = 'ليو';
+    card.appendChild(im);
+    card.appendChild(sp);
+    card.addEventListener('click', function (ev) {
+      ev.stopPropagation();
+      var c = catState();
+      c.on = !c.on;
+      saveSettings();
+      catApply();
+      closePeople();
+      if (c.on) { catPlay(); say(pick(CAT_PET), null, 3500); }
+    });
+    return card;
+  }
+
+  /* بلوك ليو في تاب الشخصيات */
+  function catEditorBlock() {
+    var c = catState();
+    var wrap = document.createElement('div');
+    wrap.appendChild(el('h3', 'edH3', 'ليو القط'));
+    wrap.appendChild(el('p', 'edHint', 'ليو بيقف معاك في «معايا». دوس عليه يطلع صوته ويبقى مبسوط، وبعد شوية بيجوع ويعيّط لحد ما تحطله الأكل. أول ما ياكل يسكت ويبقى مبسوط.'));
+    var row = el('div', 'edItem');
+    var im = document.createElement('img');
+    im.src = 'cat-card.png';
+    im.alt = '';
+    row.appendChild(im);
+    var info = el('div', 'edItemInfo');
+    info.appendChild(el('b', '', 'ليو'));
+    info.appendChild(el('span', 'edSub', 'صوته' + (c.sound ? ' (مغيّر)' : ' (الأصلي)')));
+    row.appendChild(info);
+    wrap.appendChild(row);
+
+    var sndPick = fileInput('audio/*');
+    sndPick.addEventListener('change', function () {
+      var f = sndPick.files && sndPick.files[0];
+      if (!f) return;
+      if (c.sound) { dropAsset(c.sound); }
+      c.sound = putAudio(f);
+      saveSettings();
+      renderEditor();
+    });
+    wrap.appendChild(field('غيّر صوت ليو', sndPick));
+
+    var btns = el('div', 'edRow');
+    btns.appendChild(button(c.on ? 'شيل ليو من قدامك' : 'خلّي ليو معاك', 'edBtn', function () {
+      var st = catState();
+      st.on = !st.on;
+      saveSettings();
+      catApply();
+      renderEditor();
+    }));
+    btns.appendChild(button('سمّع صوته', 'edBtn2', function () { catPlay(); }));
+    wrap.appendChild(btns);
+    return wrap;
+  }
+
+  function catBoot() {
+    var im = catImg(), bowl = catBowl();
+    catState();
+    if (im) { im.addEventListener('click', function (ev) { ev.stopPropagation(); catPet(); }); }
+    if (bowl) { bowl.addEventListener('click', function (ev) { ev.stopPropagation(); catFeed(); }); }
+    setInterval(catTick, 15000);
+    catApply();
+    setTimeout(function () { if (catHungry()) { catLastCry = 0; catTick(); } }, 1500);
+  }
+
+  /* ---------- مواقيت الصلاة والتذكير ---------- */
+  function dsin(d) { return Math.sin(d * Math.PI / 180); }
+  function dcos(d) { return Math.cos(d * Math.PI / 180); }
+  function dtan(d) { return Math.tan(d * Math.PI / 180); }
+  function darcsin(x) { return Math.asin(Math.max(-1, Math.min(1, x))) * 180 / Math.PI; }
+  function darccos(x) { return Math.acos(Math.max(-1, Math.min(1, x))) * 180 / Math.PI; }
+  function darctan2(y, x) { return Math.atan2(y, x) * 180 / Math.PI; }
+  function darccot(x) { return Math.atan(1 / x) * 180 / Math.PI; }
+  function fixAngle(a) { a = a - 360 * Math.floor(a / 360); return a < 0 ? a + 360 : a; }
+  function fixHour(a) { a = a - 24 * Math.floor(a / 24); return a < 0 ? a + 24 : a; }
+
+  function julianDay(y, m, d) {
+    if (m <= 2) { y -= 1; m += 12; }
+    var A = Math.floor(y / 100), B = 2 - A + Math.floor(A / 4);
+    return Math.floor(365.25 * (y + 4716)) + Math.floor(30.6001 * (m + 1)) + d + B - 1524.5;
+  }
+
+  function sunPos(jd) {
+    var D = jd - 2451545.0;
+    var g = fixAngle(357.529 + 0.98560028 * D);
+    var q = fixAngle(280.459 + 0.98564736 * D);
+    var L = fixAngle(q + 1.915 * dsin(g) + 0.020 * dsin(2 * g));
+    var e = 23.439 - 0.00000036 * D;
+    var RA = darctan2(dcos(e) * dsin(L), dcos(L)) / 15;
+    return { decl: darcsin(dsin(e) * dsin(L)), eqt: q / 15 - fixHour(RA) };
+  }
+
+  function tzHoursAt(date) { return -date.getTimezoneOffset() / 60; }
+
+  function prayerTimes(date, lat, lng, params) {
+    var y = date.getFullYear(), m = date.getMonth() + 1, d = date.getDate();
+    var tz = tzHoursAt(new Date(y, m - 1, d, 12, 0, 0));
+    var jd = julianDay(y, m, d) - lng / (15 * 24);
+    var sp = sunPos(jd);
+    var noon = fixHour(12 - sp.eqt - lng / 15);
+    function T(angle) {
+      var c = (-dsin(angle) - dsin(sp.decl) * dsin(lat)) / (dcos(sp.decl) * dcos(lat));
+      return darccos(c) / 15;
+    }
+    var asrAngle = -darccot(params.asr + dtan(Math.abs(lat - sp.decl)));
+    var out = {
+      fajr: noon - T(params.fajr),
+      sunrise: noon - T(0.833),
+      dhuhr: noon,
+      asr: noon + T(asrAngle),
+      maghrib: noon + T(0.833),
+      isha: noon + T(params.isha)
+    };
+    var res = {};
+    Object.keys(out).forEach(function (k) { res[k] = fixHour(out[k] + tz); });
+    return res;
+  }
+
+  var PRAY_NAMES = { fajr: 'الفجر', sunrise: 'الشروق', dhuhr: 'الظهر', asr: 'العصر', maghrib: 'المغرب', isha: 'العشاء' };
+  var PRAY_ORDER = ['fajr', 'sunrise', 'dhuhr', 'asr', 'maghrib', 'isha'];
+  var PRAY_PARAMS = { fajr: 19.5, isha: 17.5, asr: 1 };   // الهيئة المصرية العامة للمساحة
+  var ADHANS = [
+    { id: 'adhan-1.mp3', name: 'أذان ١' },
+    { id: 'adhan-2.mp3', name: 'أذان ٢' },
+    { id: 'adhan-3.mp3', name: 'أذان ٣' }
+  ];
+
+  var prayAudio = null, praySprite = null, prayFired = {}, prayTimer = null,
+      nabiLast = 0, istighfarLast = 0, prayerCache = null, prayerCacheDay = '';
+
+  function prayState() {
+    if (!S.prayer) { S.prayer = {}; }
+    var p = S.prayer;
+    if (typeof p.on !== 'boolean') { p.on = true; }
+    if (typeof p.sound !== 'boolean') { p.sound = true; }
+    if (!p.adhan) { p.adhan = 'adhan-1.mp3'; }
+    if (typeof p.nabi !== 'boolean') { p.nabi = true; }
+    if (typeof p.istighfar !== 'boolean') { p.istighfar = true; }
+    if (typeof p.lat !== 'number') { p.lat = 31.1387; }
+    if (typeof p.lng !== 'number') { p.lng = 30.6470; }
+    if (!p.city) { p.city = 'دسوق'; }
+    if (typeof p.nabiEvery !== 'number') { p.nabiEvery = 60; }
+    if (typeof p.istighfarEvery !== 'number') { p.istighfarEvery = 90; }
+    return p;
+  }
+
+  function todayTimes() {
+    var d = new Date();
+    var key = d.toDateString();
+    if (prayerCache && prayerCacheDay === key) { return prayerCache; }
+    var p = prayState();
+    prayerCache = prayerTimes(d, p.lat, p.lng, PRAY_PARAMS);
+    prayerCacheDay = key;
+    return prayerCache;
+  }
+
+  function hm(h) {
+    var t = Math.round(h * 60);
+    var hh = Math.floor(t / 60) % 24, mm = t % 60;
+    return (hh < 10 ? '0' : '') + hh + ':' + (mm < 10 ? '0' : '') + mm;
+  }
+
+  function nextPrayer() {
+    var t = todayTimes(), now = new Date();
+    var nowH = now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
+    var i, k;
+    for (i = 0; i < PRAY_ORDER.length; i++) {
+      k = PRAY_ORDER[i];
+      if (t[k] > nowH + 1 / 60) { return { key: k, at: t[k] }; }
+    }
+    return { key: 'fajr', at: t.fajr + 24 };
+  }
+
+  function playAdhan() {
+    var p = prayState();
+    if (!p.sound) { return; }
+    try {
+      if (prayAudio) { prayAudio.pause(); }
+      prayAudio = new Audio(p.adhan);
+      prayAudio.volume = 1;
+      var pr = prayAudio.play();
+      if (pr && pr.catch) { pr.catch(function () {}); }
+    } catch (e) {}
+  }
+
+  function stopAdhan() { try { if (prayAudio) { prayAudio.pause(); prayAudio.currentTime = 0; } } catch (e) {} }
+
+  function playNabiSound() {
+    try {
+      var a = new Audio('salat-alan-nabi.mp3');
+      var pr = a.play();
+      if (pr && pr.catch) { pr.catch(function () {}); }
+    } catch (e) {}
+  }
+
+  function galabeyaPraySrc() {
+    var w = wornId();
+    if (w === 'galabeyaBlack') { return 'galabeya-black-pray.png'; }
+    return 'galabeya-white-pray.png';
+  }
+
+  function startPrayer(name, key) {
+    var p = prayState();
+    praySprite = galabeyaPraySrc();
+    if (typeof refreshPose === 'function') { refreshPose(); }
+    say('وقت ' + name + ' يا محمود. قوم صلّي.', [{ label: 'صلّيت', act: endPrayer }], 60000);
+    playAdhan();
+    if (key) { prayFired[key] = true; }
+  }
+
+  function endPrayer() {
+    praySprite = null;
+    stopAdhan();
+    if (typeof refreshPose === 'function') { refreshPose(); }
+    say('ربنا يتقبل يا محمود.', null, 6000);
+  }
+
+  function prayTick() {
+    var p = prayState();
+    if (!p.on) { return; }
+    var t = todayTimes(), now = new Date();
+    var nowH = now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
+    var i, k;
+    for (i = 0; i < PRAY_ORDER.length; i++) {
+      k = PRAY_ORDER[i];
+      if (k === 'sunrise') { continue; }
+      if (nowH >= t[k] && nowH < t[k] + 2 / 60 && !prayFired[k + prayerCacheDay]) {
+        startPrayer(PRAY_NAMES[k], k + prayerCacheDay);
+        return;
+      }
+    }
+    if (p.nabi) {
+      var gap = p.nabiEvery * 60 * 1000;
+      if (!nabiLast) { nabiLast = Date.now(); }
+      if (Date.now() - nabiLast >= gap) {
+        nabiLast = Date.now();
+        playNabiSound();
+        say(pick(['صلّي على النبي ﷺ', 'صلّي على النبي يا محمود ﷺ', 'اللهم صلّ على محمد ﷺ']), null, 9000);
+        return;
+      }
+    }
+    if (p.istighfar) {
+      var gap2 = p.istighfarEvery * 60 * 1000;
+      if (!istighfarLast) { istighfarLast = Date.now(); }
+      if (Date.now() - istighfarLast >= gap2) {
+        istighfarLast = Date.now();
+        say(pick(['استغفر الله', 'استغفر الله العظيم', 'استغفر الله واتوب إليه']), null, 9000);
+      }
+    }
+  }
+
+  function askLocation() {
+    var p = prayState();
+    if (!navigator.geolocation) { return; }
+    navigator.geolocation.getCurrentPosition(function (pos) {
+      p.lat = Math.round(pos.coords.latitude * 10000) / 10000;
+      p.lng = Math.round(pos.coords.longitude * 10000) / 10000;
+      prayerCache = null; prayerCacheDay = '';
+      saveSettings();
+      if (editor && !editor.hidden && editorTab === 'pray') { renderEditor(); }
+      say('ظبطت المواقيت على مكانك الحالي.', null, 5000);
+    }, function () {
+      say('مقدرتش أعرف مكانك. المواقيت محسوبة على ' + prayState().city + '.', null, 6000);
+    }, { timeout: 8000, maximumAge: 600000 });
+  }
+
+  /* ---------- تبويب الصلاة في الإعدادات ---------- */
+  function renderPrayTab() {
+    var p = prayState();
+    editorBody.appendChild(el('h3', 'edH3', 'الصلاة والتذكير'));
+    editorBody.appendChild(el('p', 'edHint', 'كانتونا بينبهك في وقت كل صلاة، وبيصلي بالجلابية. المواقيت محسوبة على مكانك.'));
+
+    var onBtn = button(p.on ? 'التذكير شغال ✓' : 'التذكير مقفول', 'edBtn', function () {
+      p.on = !p.on; saveSettings(); renderEditor();
+    });
+    var sndBtn = button(p.sound ? 'الأذان بصوت ✓' : 'الأذان من غير صوت', 'edBtn2', function () {
+      p.sound = !p.sound; saveSettings(); renderEditor();
+    });
+    var row = el('div', 'edRow');
+    row.appendChild(onBtn); row.appendChild(sndBtn);
+    row.appendChild(button('حدّد مكاني', 'edBtn2', function () { askLocation(); }));
+    editorBody.appendChild(row);
+
+    var t = todayTimes();
+    var list = el('div', 'prayTimes');
+    PRAY_ORDER.forEach(function (k) {
+      var item = el('div', 'prayTime');
+      item.appendChild(el('b', '', PRAY_NAMES[k]));
+      item.appendChild(el('span', '', hm(t[k])));
+      list.appendChild(item);
+    });
+    editorBody.appendChild(list);
+    editorBody.appendChild(el('p', 'edHint', 'المواقيت على ' + p.city + ' (' + p.lat.toFixed(2) + ', ' + p.lng.toFixed(2) + ').'));
+
+    var sel = document.createElement('select');
+    sel.className = 'edSelect';
+    ADHANS.forEach(function (a) {
+      var o = document.createElement('option');
+      o.value = a.id; o.textContent = a.name;
+      if (p.adhan === a.id) { o.selected = true; }
+      sel.appendChild(o);
+    });
+    sel.addEventListener('change', function () { p.adhan = sel.value; saveSettings(); playAdhan(); });
+    editorBody.appendChild(field('صوت الأذان', sel));
+
+    var r2 = el('div', 'edRow');
+    r2.appendChild(button('جرّب الأذان والصلاة', 'edBtn', function () { startPrayer('الظهر', null); }));
+    r2.appendChild(button('اسمع الصلاة على النبي', 'edBtn2', function () { playNabiSound(); say('صلّي على النبي ﷺ', null, 6000); }));
+    editorBody.appendChild(r2);
+
+    var r3 = el('div', 'edRow');
+    r3.appendChild(button(p.nabi ? 'الصلاة على النبي كل ساعة ✓' : 'الصلاة على النبي مقفولة', 'edBtn2', function () {
+      p.nabi = !p.nabi; saveSettings(); renderEditor();
+    }));
+    r3.appendChild(button(p.istighfar ? 'الاستغفار كل ساعة ونص ✓' : 'الاستغفار مقفول', 'edBtn2', function () {
+      p.istighfar = !p.istighfar; saveSettings(); renderEditor();
+    }));
+    editorBody.appendChild(r3);
+
+    var nb = textInput(String(p.nabiEvery), '60');
+    nb.type = 'number';
+    nb.addEventListener('change', function () { p.nabiEvery = Math.max(5, parseInt(nb.value, 10) || 60); saveSettings(); });
+    var ib = textInput(String(p.istighfarEvery), '90');
+    ib.type = 'number';
+    ib.addEventListener('change', function () { p.istighfarEvery = Math.max(5, parseInt(ib.value, 10) || 90); saveSettings(); });
+    var r4 = el('div', 'edRow');
+    r4.appendChild(field('كل كام دقيقة: الصلاة على النبي', nb));
+    r4.appendChild(field('كل كام دقيقة: الاستغفار', ib));
+    editorBody.appendChild(r4);
+  }
+
+  function prayBoot() {
+    prayState();
+    nabiLast = Date.now();
+    istighfarLast = Date.now();
+    setInterval(prayTick, 20000);
+    setTimeout(prayTick, 3000);
+  }
+
+  /* ---------- موديل الذكاء الاصطناعي ---------- */
+  var AI_MODELS = [
+    { id: 'gemini-flash-lite-latest', name: 'Flash Lite (الأسرع والأرخص، الافتراضي)' },
+    { id: 'gemini-flash-latest', name: 'Flash (أقوى شوية وأبطأ)' },
+    { id: 'gemini-pro-latest', name: 'Pro (الأذكى وأغلى)' }
+  ];
+  function aiModelOk(m) {
+    var i;
+    for (i = 0; i < AI_MODELS.length; i++) { if (AI_MODELS[i].id === m) { return true; } }
+    return false;
+  }
+  var aiBusy = false;
+
+  function aiState() {
+    if (!S.ai) { S.ai = {}; }
+    var a = S.ai;
+    if (typeof a.on !== 'boolean') { a.on = false; }
+    if (!aiModelOk(a.model)) { a.model = 'gemini-flash-lite-latest'; }
+    if (typeof a.key !== 'string') { a.key = ''; }
+    if (typeof a.about !== 'string') { a.about = ''; }
+    return a;
+  }
+
+  function aiReady() { var a = aiState(); return a.on && a.key.length > 10; }
+
+  function aiAsk(character, userText) {
+    var a = aiState();
+    var sys = 'انت ' + (character.name || 'شخصية') + '، صاحب محمود المصري. اتكلم بالعامية المصرية، ردودك قصيرة (سطر أو سطرين)، ودمك خفيف. متقولش انك موديل ذكاء اصطناعي.';
+    if (a.about && a.about.trim()) {
+      sys += '\n\nحاجات محمود كتبها عشان تعرفها عنه واستخدمها في كلامك من غير ما تقول انه قالهالك: ' + a.about.trim().slice(0, 4000);
+    }
+    var body = {
+      systemInstruction: { parts: [{ text: sys }] },
+      contents: [{ role: 'user', parts: [{ text: userText }] }],
+      generationConfig: { maxOutputTokens: 120, temperature: 0.9 }
+    };
+    var ctl = null, to = null;
+    try { ctl = new AbortController(); to = setTimeout(function () { ctl.abort(); }, 20000); } catch (e) {}
+    return fetch('https://generativelanguage.googleapis.com/v1beta/models/' + a.model + ':generateContent?key=' + encodeURIComponent(a.key), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: ctl ? ctl.signal : undefined
+    }).then(function (r) { if (to) { clearTimeout(to); } return r.json(); }).then(function (j) {
+      var t = '', parts = [], i;
+      try { parts = j.candidates[0].content.parts || []; } catch (e) { parts = []; }
+      for (i = 0; i < parts.length; i++) { if (parts[i] && parts[i].text) { t += parts[i].text; } }
+      if (!t && j.error) { t = ''; }
+      return (t || '').trim();
+    });
+  }
+
+  function aiSpeak(c, prompt) {
+    if (!aiReady() || !c || !c.ai || aiBusy) { return false; }
+    aiBusy = true;
+    aiAsk(c, prompt || 'قول حاجة لمحمود').then(function (txt) {
+      aiBusy = false;
+      if (txt) { say(txt, null, 12000); } else { charLine(c, true); }
+    }).catch(function () {
+      aiBusy = false;
+      charLine(c, true);
+    });
+    return true;
+  }
+
+  function aiCharButton(secKey, c) {
+    var b = button((c.ai ? 'الموديل ✓' : 'الموديل ✗'), 'edBtn2', function () {
+      c.ai = !c.ai;
+      saveSettings();
+      renderEditor();
+    });
+    return b;
+  }
+
+  function renderAiTab() {
+    var a = aiState();
+    editorBody.appendChild(el('h3', 'edH3', 'موديل الذكاء الاصطناعي'));
+    editorBody.appendChild(el('p', 'edHint', 'لما تشغّله، الشخصيات اللي عليها علامة ✓ بترد بكلام من الموديل بدل الجمل الثابتة. محتاج مفتاح من جوجل (مجاني) عشان يشتغل.'));
+
+    editorBody.appendChild(button(a.on ? 'الموديل شغال على البرنامج كله ✓' : 'الموديل مقفول', 'edBtn', function () {
+      a.on = !a.on; saveSettings(); renderEditor();
+    }));
+
+    var keyIn = textInput(a.key, 'الصق مفتاح جوجل هنا');
+    keyIn.type = 'password';
+    keyIn.addEventListener('change', function () { a.key = keyIn.value.trim(); saveSettings(); });
+    editorBody.appendChild(field('مفتاح Google AI Studio', keyIn));
+
+    var about = document.createElement('textarea');
+    about.className = 'edAbout';
+    about.rows = 5;
+    about.placeholder = 'اكتب هنا أي حاجة عايز الموديل يعرفها عنك: اسمك، كلية إيه، بتحب إيه، بتكره إيه، امتحاناتك، أصحابك...';
+    about.value = a.about || '';
+    about.addEventListener('input', function () {
+      a.about = about.value.slice(0, 4000);
+      saveSettings();
+    });
+    editorBody.appendChild(field('الموديل يعرف عنك', about));
+    editorBody.appendChild(el('p', 'edHint', 'الكلام ده بيتحفظ على الآيباد بس، وبيتبعت لجوجل مع كل رسالة عشان كانتونا يرد وهو فاهمك. سيبها فاضية لو مش عايز.'));
+
+    var sel = document.createElement('select');
+    sel.className = 'edSelect';
+    AI_MODELS.forEach(function (m) {
+      var o = document.createElement('option');
+      o.value = m.id; o.textContent = m.name;
+      if (a.model === m.id) { o.selected = true; }
+      sel.appendChild(o);
+    });
+    sel.addEventListener('change', function () { a.model = sel.value; saveSettings(); });
+    editorBody.appendChild(field('الموديل', sel));
+
+    editorBody.appendChild(el('p', 'edHint', aiReady() ? 'المفتاح متسجل والشكل جاهز.' : 'لسه محتاج مفتاح. هاته من aistudio.google.com/apikey والصقه فوق.'));
+
+    var row = el('div', 'edRow');
+    row.appendChild(button('جرّب رد من الموديل', 'edBtn2', function () {
+      var c = activeChar() || (activeSection().characters[0]);
+      if (!aiReady()) { say('الموديل لسه مش متظبط. هات المفتاح من الإعدادات.', null, 6000); return; }
+      if (!c) { say('مفيش شخصية واقفة أجرّب عليها.', null, 5000); return; }
+      if (!c.ai) { c.ai = true; saveSettings(); }
+      aiSpeak(c, 'قول لمحمود حاجة حلوة قصيرة');
+    }));
+    editorBody.appendChild(row);
+  }
+
+  var CANTONA = { name: 'كانتونة', ai: true };
+
+  function aiCantona(text) {
+    if (!aiReady()) { return false; }
+    aiAsk(CANTONA, text).then(function (t) {
+      if (t) { say(t, null, 14000); }
+    }).catch(function () {});
+    return true;
+  }
+
+  function aiPetTap() {
+    if (!aiReady()) { return false; }
+    return aiCantona('محمود لمسك دلوقتي. قوله حاجة قصيرة ولطيفة');
+  }
+
+  function aiApply() {
+    var bar = $('chatBar');
+    if (!bar) { return; }
+    bar.hidden = !aiReady();
+  }
+
+  function aiBoot() {
+    aiState();
+    var bar = $('chatBar'), input = $('chatInput');
+    if (bar && input) {
+      bar.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var text = (input.value || '').trim();
+        if (!text) { return; }
+        input.value = '';
+        if (!aiReady()) { say('الموديل لسه مش متظبط. حط المفتاح من الإعدادات.', null, 6000); return; }
+        say('...', null, 14000);
+        aiAsk(CANTONA, text).then(function (t) {
+          say(t || 'معلش، مخي وقع. جرب تاني.', null, 14000);
+        }).catch(function () {
+          say('مش قادر أوصل للموديل دلوقتي.', null, 8000);
+        });
+      });
+    }
+    aiApply();
+  }
+
+  /* ---------- الملازم: PDF أو صور محاضرة، وكانتونة يجاوب منها ---------- */
+  /* الملازم بتستخدم Flash (أقوى من Lite اللي البرنامج شغال عليه).
+     لو Flash واقع، بننزل على اللي بعده ونقوله بصراحة. */
+  var NOTES_MODELS = ['gemini-flash-latest', 'gemini-3.5-flash', 'gemini-flash-lite-latest'];
+  var PDFJS_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+  var PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  var NOTES_CTX = 45000;                        /* أقصى عدد حروف تتبعت للموديل في المرة */
+  var NOTES_MAX_BYTES = 25 * 1024 * 1024;       /* أكتر من كده نقوله قسّمها */
+  var NOTES_INLINE_BYTES = 12 * 1024 * 1024;    /* أقصى حجم يتبعت كملف للموديل */
+  var NOTES_MAX_PHOTOS = 6;
+  var notesDoc = null;   /* { kind:'pdf'|'photos', name, pages:[{n,text}], photos:[dataUrl], blob, chars } */
+  var notesBusy = false;
+
+  function notesState() {
+    if (!S.notes) { S.notes = {}; }
+    var n = S.notes;
+    if (typeof n.key !== 'string') { n.key = ''; }
+    if (typeof n.name !== 'string') { n.name = ''; }
+    if (typeof n.kind !== 'string') { n.kind = ''; }
+    if (typeof n.pages !== 'number') { n.pages = 0; }
+    if (typeof n.chars !== 'number') { n.chars = 0; }
+    if (typeof n.inline !== 'boolean') { n.inline = false; }
+    return n;
+  }
+
+  function notesSay(txt) {
+    var out = $('notesOut');
+    if (!out) { return; }
+    out.hidden = false;
+    out.textContent = txt;
+    out.scrollTop = 0;
+  }
+
+  function notesFoot(txt) {
+    var out = $('notesOut');
+    if (!out || !txt) { return; }
+    var f = document.createElement('small');
+    f.className = 'notesFoot';
+    f.textContent = txt;
+    out.appendChild(document.createTextNode('\n\n'));
+    out.appendChild(f);
+  }
+
+  function notesRender() {
+    var st = $('notesStatus'), n = notesState();
+    if (!st) { return; }
+    if (notesDoc && n.key) {
+      var d = notesDoc, line;
+      if (d.kind === 'photos') {
+        line = (d.photos || []).length + ' صورة من المحاضرة';
+      } else {
+        line = (d.pages || []).length + ' صفحة';
+        if (d.inline) { line += ' · ملزمة مصوّرة (هتتبعت للموديل زي ما هي)'; }
+        else if ((d.chars || 0) < 300) { line += ' · مش لاقي نص فيها'; }
+      }
+      st.textContent = 'الملزمة الحالية: ' + (n.name || 'بدون اسم') + ' — ' + line;
+    } else {
+      st.textContent = 'مفيش ملزمة. اختار PDF من الآيباد أو صوّر صفحات المحاضرة.';
+    }
+    var clr = $('notesClear');
+    if (clr) { clr.hidden = !n.key; }
+  }
+
+  /* ---------- قراءة الـ PDF ---------- */
+  /* العامل بتاع pdf.js لازم يتحمّل كنص ويتعمل منه blob، لأن المتصفح بيرفض
+     worker من نطاق تاني (زي CDN) */
+  function notesWorker(cb) {
+    if (window.__notesWorkerUrl) { cb(window.__notesWorkerUrl); return; }
+    var done = false;
+    function fin(url) { if (!done) { done = true; cb(url); } }
+    setTimeout(function () { fin(PDFJS_WORKER); }, 12000);
+    fetch(PDFJS_WORKER).then(function (r) { return r.text(); }).then(function (txt) {
+      var url = PDFJS_WORKER;
+      try { url = URL.createObjectURL(new Blob([txt], { type: 'application/javascript' })); } catch (e) {}
+      window.__notesWorkerUrl = url;
+      fin(url);
+    }).catch(function () { fin(PDFJS_WORKER); });
+  }
+
+  function notesLoadPdfJs(cb) {
+    if (window.pdfjsLib) {
+      notesWorker(function (url) {
+        try { window.pdfjsLib.GlobalWorkerOptions.workerSrc = url; } catch (e) {}
+        cb(null);
+      });
+      return;
+    }
+    var s = document.createElement('script'), done = false;
+    s.src = PDFJS_SRC;
+    s.onload = function () {
+      if (done) { return; }
+      done = true;
+      notesWorker(function (url) {
+        try { window.pdfjsLib.GlobalWorkerOptions.workerSrc = url; } catch (e) {}
+        cb(window.pdfjsLib ? null : 'bad');
+      });
+    };
+    s.onerror = function () { if (!done) { done = true; cb('net'); } };
+    document.head.appendChild(s);
+    setTimeout(function () { if (!done) { done = true; cb('net'); } }, 20000);
+  }
+
+  function notesExtract(file, cb) {
+    notesLoadPdfJs(function (err) {
+      if (err) { cb(err); return; }
+      var fr = new FileReader();
+      fr.onerror = function () { cb('bad'); };
+      fr.onload = function () {
+        var doc;
+        try {
+          doc = window.pdfjsLib.getDocument({ data: new Uint8Array(fr.result), disableFontFace: true });
+        } catch (e) { cb('bad'); return; }
+        doc.promise.then(function (pdf) {
+          var total = Math.min(pdf.numPages, 150), pages = [], i = 1;
+          function step() {
+            if (i > total) { cb(null, { pages: pages, numPages: pdf.numPages }); return; }
+            pdf.getPage(i).then(function (p) {
+              return p.getTextContent().then(function (tc) {
+                var txt = (tc.items || []).map(function (it) { return it.str || ''; }).join(' ');
+                pages.push({ n: i, text: txt.replace(/\s+/g, ' ').trim() });
+              });
+            }).catch(function () { pages.push({ n: i, text: '' }); }).then(function () { i++; step(); });
+          }
+          step();
+        }).catch(function () { cb('bad'); });
+      };
+      fr.readAsArrayBuffer(file);
+    });
+  }
+
+  function notesSave(rec) {
+    var n = notesState();
+    if (n.key) { DB.del(n.key); }
+    var key = newKey();
+    return DB.put(key, rec).then(function (ok) {
+      if (!ok) { notesSay('مش قادر أحفظ الملزمة على الجهاز. جرّب تاني أو مساحة الجهاز بقت ضيقة.'); return false; }
+      n.key = key;
+      n.name = rec.name || '';
+      n.kind = rec.kind;
+      n.pages = (rec.pages || []).length || (rec.photos || []).length;
+      n.chars = rec.chars || 0;
+      n.inline = !!rec.inline;
+      saveSettings();
+      notesDoc = rec;
+      notesRender();
+      return true;
+    });
+  }
+
+  function notesTakePdf(file) {
+    var n = notesState(), mb;
+    if (!file) { return; }
+    if (file.size > NOTES_MAX_BYTES) {
+      mb = Math.round(file.size / 1048576);
+      notesSay('الملزمة دي ' + mb + ' ميجا، كبيرة أوي. قسّمها لجزئين وارفع الجزء اللي محتاجه، أو صوّر الصفحات اللي عايزها.');
+      return;
+    }
+    notesSay('بقرا الملزمة...');
+    notesExtract(file, function (err, res) {
+      var pages = [], chars = 0, inline = false;
+      if (err || !res) {
+        if (file.size > NOTES_INLINE_BYTES) {
+          notesSay('الملزمة دي مش مقروءة كملف، وحجمها كبير عشان تتبعت للموديل زي ما هي. صوّر الصفحات اللي محتاجها.');
+          return;
+        }
+        pages = []; inline = true;
+      } else {
+        pages = res.pages;
+        chars = pages.reduce(function (s, p) { return s + (p.text || '').length; }, 0);
+        if (chars < 300) {
+          if (file.size > NOTES_INLINE_BYTES) {
+            notesSay('الملزمة دي صور مش نص (سكانر)، وحجمها كبير أوي يتبعت للموديل زي ما هي. صوّر الصفحات اللي محتاجها بالكاميرا وكانتونة هيقراها.');
+            return;
+          }
+          inline = true;
+        }
+      }
+      notesSave({ kind: 'pdf', name: file.name || 'ملزمة', pages: pages, chars: chars, inline: inline, blob: file }).then(function (ok) {
+        if (!ok) { return; }
+        var d = notesDoc;
+        notesSay('الملزمة اتقرأت. ' + (d.pages.length ? d.pages.length + ' صفحة' : '') +
+          (inline ? ' ودي ملزمة صور فهتتبعت للموديل زي ما هي وقت السؤال.' : '') +
+          '\nاسأل كانتونة أي حاجة فيها، أو دوس «اعمل أسئلة» أو «فلاش كاردز».');
+        say('الملزمة معايا. اسأل براحتك.', null, 6000);
+      });
+    });
+  }
+
+  function notesShrink(file, cb) {
+    var url;
+    try { url = URL.createObjectURL(file); } catch (e) { cb(null); return; }
+    var img = new Image();
+    img.onerror = function () { cb(null); };
+    img.onload = function () {
+      try {
+        var w = img.width, h = img.height, k = 1;
+        if (Math.max(w, h) > 1400) { k = 1400 / Math.max(w, h); }
+        var c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(w * k));
+        c.height = Math.max(1, Math.round(h * k));
+        var x = c.getContext('2d');
+        if (!x) { cb(null); return; }
+        x.drawImage(img, 0, 0, c.width, c.height);
+        try { URL.revokeObjectURL(url); } catch (e) {}
+        cb(c.toDataURL('image/jpeg', 0.82));
+      } catch (e) { cb(null); }
+    };
+    img.src = url;
+  }
+
+  function notesTakePhotos(files) {
+    var list = [].slice.call(files || []).slice(0, NOTES_MAX_PHOTOS);
+    if (!list.length) { return; }
+    notesSay('بجهّز الصور...');
+    var out = [], i = 0;
+    function step() {
+      if (i >= list.length) {
+        if (!out.length) { notesSay('الصور دي مش طالعة. جرّب تاني.'); return; }
+        notesSave({ kind: 'photos', name: list.length + ' صورة محاضرة', photos: out }).then(function (ok) {
+          if (!ok) { return; }
+          notesSay('الصور جاهزة (' + out.length + '). اسأل كانتونة من المحاضرة، أو دوس «اعمل أسئلة» أو «فلاش كاردز».');
+          say('المحاضرة معايا. اسأل.', null, 6000);
+        });
+        return;
+      }
+      notesShrink(list[i], function (data) {
+        if (data) { out.push(data); }
+        i++; step();
+      });
+    }
+    step();
+  }
+
+  function notesClearDoc() {
+    var n = notesState();
+    if (n.key) { DB.del(n.key); }
+    n.key = ''; n.name = ''; n.kind = ''; n.pages = 0; n.chars = 0; n.inline = false;
+    saveSettings();
+    notesDoc = null;
+    notesRender();
+    notesSay('مسحت الملزمة من الجهاز.');
+  }
+
+  /* ---------- تجهيز الكلام اللي بيتبعت للموديل ---------- */
+  function notesWords(q) {
+    return (q || '').toLowerCase().replace(/[^\u0621-\u064aa-z0-9\s]/g, ' ').split(/\s+/)
+      .filter(function (w) { return w.length > 2; });
+  }
+
+  function notesContext(question) {
+    var pages = ((notesDoc && notesDoc.pages) || []).filter(function (p) { return (p.text || '').trim().length; });
+    if (!pages.length) { return { text: '', used: 0, total: 0 }; }
+    var total = pages.reduce(function (s, p) { return s + p.text.length; }, 0);
+    if (total <= NOTES_CTX) {
+      return {
+        text: pages.map(function (p) { return '[صفحة ' + p.n + '] ' + p.text; }).join('\n\n'),
+        used: pages.length, total: pages.length
+      };
+    }
+    var words = notesWords(question), scored = pages.map(function (p) {
+      var t = p.text.toLowerCase(), sc = 0, i;
+      words.forEach(function (w) {
+        i = t.indexOf(w);
+        while (i >= 0) { sc++; i = t.indexOf(w, i + 1); }
+      });
+      return { p: p, sc: sc };
+    });
+    scored.sort(function (a, b) { return b.sc - a.sc; });
+    var chosen = [], len = 0;
+    for (var k = 0; k < scored.length; k++) {
+      if (chosen.length && scored[k].sc === 0) { break; }
+      var chunk = '[صفحة ' + scored[k].p.n + '] ' + scored[k].p.text;
+      if (chosen.length && len + chunk.length > NOTES_CTX) { break; }
+      chosen.push(scored[k].p); len += chunk.length;
+    }
+    chosen.sort(function (a, b) { return a.n - b.n; });
+    return {
+      text: chosen.map(function (p) { return '[صفحة ' + p.n + '] ' + p.text; }).join('\n\n'),
+      used: chosen.length, total: pages.length
+    };
+  }
+
+  function notesBlobBase64(blob) {
+    return new Promise(function (res) {
+      var fr = new FileReader();
+      fr.onerror = function () { res(''); };
+      fr.onload = function () {
+        var s = String(fr.result || ''), i = s.indexOf(',');
+        res(i >= 0 ? s.slice(i + 1) : '');
+      };
+      fr.readAsDataURL(blob);
+    });
+  }
+
+  function notesInlineParts() {
+    var d = notesDoc;
+    if (!d) { return Promise.resolve([]); }
+    if (d.kind === 'photos') {
+      var parts = [];
+      (d.photos || []).forEach(function (u) {
+        var m = /^data:([^;]+);base64,(.+)$/.exec(u || '');
+        if (m) { parts.push({ inline_data: { mime_type: m[1], data: m[2] } }); }
+      });
+      return Promise.resolve(parts);
+    }
+    if (!d.inline || !d.blob) { return Promise.resolve([]); }
+    return notesBlobBase64(d.blob).then(function (b) {
+      return b ? [{ inline_data: { mime_type: 'application/pdf', data: b } }] : [];
+    });
+  }
+
+  function notesErrorText(j, status) {
+    var msg = '';
+    try { msg = (j.error && (j.error.message || j.error.status)) || ''; } catch (e) { msg = ''; }
+    if (status === 429 || /quota|rate/i.test(msg)) { return 'الحد المجاني للموديل خلص دلوقتي. استنى دقيقة وجرب تاني.'; }
+    if (status === 403 || /api key|permission/i.test(msg)) { return 'المفتاح مش مقبول. راجع المفتاح من ⚙️ → الذكاء.'; }
+    if (status === 400 && /token|too large|exceed/i.test(msg)) { return 'الملزمة كبيرة على الموديل في مرة واحدة. صوّر جزء منها أو ارفع جزء أصغر.'; }
+    return 'الموديل رد بخطأ' + (msg ? ': ' + msg.slice(0, 120) : '') + '. جرب تاني.';
+  }
+
+  function notesTryModel(model, parts, maxTok, ms) {
+    var a = aiState();
+    var body = {
+      systemInstruction: { parts: [{ text: 'انت مساعد مذاكرة لمحمود، طالب طب سنة أولى في جامعة كفر الشيخ. بتتكلم بالعامية المصرية، مختصر وواضح، ومبتألفش حاجة مش في الملزمة.' }] },
+      contents: [{ role: 'user', parts: parts }],
+      generationConfig: { maxOutputTokens: maxTok, temperature: 0.3 }
+    };
+    var ctl = null, to = null;
+    try {
+      ctl = new AbortController();
+      to = setTimeout(function () { ctl.abort(); }, ms || 22000);
+    } catch (e) {}
+    return fetch('https://generativelanguage.googleapis.com/v1beta/models/' + model + ':generateContent?key=' + encodeURIComponent(a.key), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: ctl ? ctl.signal : undefined
+    }).then(function (r) {
+      if (to) { clearTimeout(to); }
+      return r.json().then(function (j) { return { status: r.status, j: j }; });
+    }).then(function (res) {
+      var j = res.j || {}, t = '', ps = [], i;
+      try { ps = j.candidates[0].content.parts || []; } catch (e) { ps = []; }
+      for (i = 0; i < ps.length; i++) { if (ps[i] && ps[i].text) { t += ps[i].text; } }
+      if (t) { return { text: t.trim(), model: model }; }
+      var fin = '';
+      try { fin = j.candidates[0].finishReason || ''; } catch (e) {}
+      if (fin === 'MAX_TOKENS') { return { err: 'الرد اتقطع. جرب تسأل جزء أصغر من الملزمة.', hard: true }; }
+      return { err: notesErrorText(j, res.status), hard: true };
+    }).catch(function () {
+      if (to) { clearTimeout(to); }
+      return { err: 'timeout' };
+    });
+  }
+
+  function notesCall(parts, maxTok) {
+    var i = 0;
+    function next() {
+      if (i >= NOTES_MODELS.length) {
+        return Promise.resolve({ err: 'موديلات جوجل كلها مش راضية ترد دلوقتي (الخدمة مشغولة). جرب تاني بعد دقيقة.' });
+      }
+      var m = NOTES_MODELS[i];
+      i++;
+      return notesTryModel(m, parts, maxTok, 22000).then(function (res) {
+        if (res.text) { return res; }
+        return next();
+      });
+    }
+    return next();
+  }
+
+  function notesRun(kind, question) {
+    var a = aiState();
+    if (!a.on || !a.key || a.key.length < 10) {
+      notesSay('الموديل مقفول أو مفيش مفتاح متسجل. شغّله من ⚙️ → الذكاء وحط المفتاح، وبعدها الملازم هتشتغل.');
+      return;
+    }
+    if (!notesDoc || !notesState().key) {
+      notesSay('مفيش ملزمة مرفوعة. اختار PDF أو صوّر المحاضرة الأول.');
+      return;
+    }
+    if (notesBusy) { notesSay('استنى شوية، لسه بجاوب على اللي قبله.'); return; }
+
+    var instr, maxTok;
+    if (kind === 'quiz') {
+      instr = 'اعمل 6 أسئلة اختيار من متعدد من الملزمة دي (أ، ب، ج، د) على شكل امتحان. متكتبش الإجابة تحت كل سؤال. بعد الأسئلة اكتب سطر «الإجابات» وتحته الإجابات الصح، وكل إجابة جانبها رقم صفحتها.';
+      maxTok = 1400;
+    } else if (kind === 'cards') {
+      instr = 'اعمل 8 فلاش كاردز من الملزمة دي. كل واحدة بالشكل ده بالظبط:\nس: ...\nج: ... (صفحة N)\nمن غير أي كلام زيادة.';
+      maxTok = 1400;
+    } else {
+      instr = 'جاوب سؤال محمود من الملزمة اللي معاك بس. لو الإجابة مش موجودة في الملزمة قول: «مش موجود في الملزمة» من غير تخمين. واذكر رقم الصفحة في آخر الإجابة كده: (صفحة 3).';
+      maxTok = 700;
+    }
+
+    var ctx = notesContext(question || '');
+    var useInline = !ctx.text;
+    notesBusy = true;
+    notesSay('بفكر...');
+
+    var chain;
+    if (useInline) {
+      chain = notesInlineParts().then(function (iparts) {
+        if (!iparts.length) { return { err: 'الملزمة دي مش فيها نص مقروء ومش قادر أبعت صورها. صوّر الصفحات بالكاميرا وجرب.' }; }
+        var parts = [{ text: instr }].concat(iparts);
+        if (question) { parts.push({ text: 'السؤال: ' + question }); }
+        return notesCall(parts, maxTok);
+      });
+    } else {
+      var head = instr + '\n\nالملزمة: «' + (notesState().name || 'ملزمة') + '»\n\n' + ctx.text;
+      if (question) { head += '\n\nالسؤال: ' + question; }
+      chain = notesCall([{ text: head }], maxTok);
+    }
+
+    chain.then(function (res) {
+      notesBusy = false;
+      if (res.err) { notesSay(res.err); return; }
+      notesSay(res.text);
+      if (res.model === 'gemini-flash-lite-latest') {
+        notesFoot('موديل Flash كان مشغول دلوقتي، فالرد ده من Lite (أضعف شوية). جرّب تاني بعد شوية لو عايز رد أقوى.');
+      }
+      if (useInline) { notesFoot('رد من صور الملزمة نفسها، مش من نص مستخرج.'); }
+      else if (ctx.used < ctx.total) {
+        notesFoot('جاوبت من ' + ctx.used + ' صفحة من ' + ctx.total + ' (أقرب الصفحات لسؤالك) عشان الملزمة كبيرة.');
+      }
+      if (kind === 'ask') { say('الرد في الملزمة فوق ☝️', null, 7000); }
+      else if (kind === 'quiz') { say('الأسئلة جاهزة. حل الأول وبعدين بص على الإجابات.', null, 8000); }
+      else { say('الفلاش كاردز جاهزة.', null, 7000); }
+    }).catch(function (e) {
+      notesBusy = false;
+      notesSay('مش قادر أوصل للموديل دلوقتي. اتأكد من النت وجرب تاني.');
+    });
+  }
+
+  /* ---------- تشغيل الشاشة ---------- */
+  function notesOpen() {
+    var box = $('notes');
+    if (!box) { return; }
+    box.hidden = false;
+    notesRender();
+  }
+  function notesClose() {
+    var box = $('notes');
+    if (box) { box.hidden = true; }
+  }
+
+  function notesBoot() {
+    notesState();
+    var btn = $('notesBtn'), box = $('notes'), closeBtn = $('notesClose');
+    var pdfIn = $('notesPdfInput'), imgIn = $('notesImgInput');
+    if (btn) { btn.addEventListener('click', function (ev) { ev.stopPropagation(); notesOpen(); }); }
+    if (closeBtn) { closeBtn.addEventListener('click', function (ev) { ev.stopPropagation(); notesClose(); }); }
+    if (box) { box.addEventListener('click', function (ev) { if (ev.target === box) { notesClose(); } }); }
+    if (pdfIn) {
+      pdfIn.addEventListener('change', function () {
+        var f = pdfIn.files && pdfIn.files[0];
+        pdfIn.value = '';
+        if (f) { notesTakePdf(f); }
+      });
+    }
+    if (imgIn) {
+      imgIn.addEventListener('change', function () {
+        var fs = imgIn.files;
+        imgIn.value = '';
+        if (fs && fs.length) { notesTakePhotos(fs); }
+      });
+    }
+    var pickPdf = $('notesPickPdf'), pickImg = $('notesPickImg'), clr = $('notesClear');
+    if (pickPdf && pdfIn) { pickPdf.addEventListener('click', function (ev) { ev.stopPropagation(); pdfIn.click(); }); }
+    if (pickImg && imgIn) { pickImg.addEventListener('click', function (ev) { ev.stopPropagation(); imgIn.click(); }); }
+    if (clr) { clr.addEventListener('click', function (ev) { ev.stopPropagation(); notesClearDoc(); }); }
+
+    var askIn = $('notesAskInput'), askBtn = $('notesAskBtn');
+    function doAsk() {
+      var q = (askIn && askIn.value || '').trim();
+      if (!q) { notesSay('اكتب سؤالك الأول.'); return; }
+      if (askIn) { askIn.value = ''; }
+      notesRun('ask', q);
+    }
+    if (askBtn) { askBtn.addEventListener('click', function (ev) { ev.stopPropagation(); doAsk(); }); }
+    if (askIn) {
+      askIn.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter') { ev.preventDefault(); doAsk(); }
+      });
+    }
+    var quiz = $('notesQuiz'), cards = $('notesCards');
+    if (quiz) { quiz.addEventListener('click', function (ev) { ev.stopPropagation(); notesRun('quiz', ''); }); }
+    if (cards) { cards.addEventListener('click', function (ev) { ev.stopPropagation(); notesRun('cards', ''); }); }
+
+    notesRender();
+    if (notesState().key) {
+      DB.get(notesState().key).then(function (v) {
+        if (v) { notesDoc = v; notesRender(); }
+      });
+    }
+  }
 
   /* ---------- الأزرار ---------- */
   function on(id, fn) {
