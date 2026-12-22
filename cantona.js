@@ -1895,6 +1895,7 @@
     if (bowl) { bowl.addEventListener('click', function (ev) { ev.stopPropagation(); catFeed(); }); }
     setInterval(catTick, 15000);
     catApply();
+    setTimeout(function () { if (catHungry()) { catLastCry = 0; catTick(); } }, 1500);
   }
 
   /* ---------- الأزرار ---------- */
