@@ -2344,6 +2344,478 @@
     aiApply();
   }
 
+  /* ---------- الملازم: PDF أو صور محاضرة، وكانتونة يجاوب منها ---------- */
+  var NOTES_MODEL = 'gemini-flash-latest';
+  var PDFJS_SRC = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js';
+  var PDFJS_WORKER = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+  var NOTES_CTX = 45000;                        /* أقصى عدد حروف تتبعت للموديل في المرة */
+  var NOTES_MAX_BYTES = 25 * 1024 * 1024;       /* أكتر من كده نقوله قسّمها */
+  var NOTES_INLINE_BYTES = 12 * 1024 * 1024;    /* أقصى حجم يتبعت كملف للموديل */
+  var NOTES_MAX_PHOTOS = 6;
+  var notesDoc = null;   /* { kind:'pdf'|'photos', name, pages:[{n,text}], photos:[dataUrl], blob, chars } */
+  var notesBusy = false;
+
+  function notesState() {
+    if (!S.notes) { S.notes = {}; }
+    var n = S.notes;
+    if (typeof n.key !== 'string') { n.key = ''; }
+    if (typeof n.name !== 'string') { n.name = ''; }
+    if (typeof n.kind !== 'string') { n.kind = ''; }
+    if (typeof n.pages !== 'number') { n.pages = 0; }
+    if (typeof n.chars !== 'number') { n.chars = 0; }
+    if (typeof n.inline !== 'boolean') { n.inline = false; }
+    return n;
+  }
+
+  function notesSay(txt) {
+    var out = $('notesOut');
+    if (!out) { return; }
+    out.hidden = false;
+    out.textContent = txt;
+    out.scrollTop = 0;
+  }
+
+  function notesFoot(txt) {
+    var out = $('notesOut');
+    if (!out || !txt) { return; }
+    var f = document.createElement('small');
+    f.className = 'notesFoot';
+    f.textContent = txt;
+    out.appendChild(document.createTextNode('\n\n'));
+    out.appendChild(f);
+  }
+
+  function notesRender() {
+    var st = $('notesStatus'), n = notesState();
+    if (!st) { return; }
+    if (notesDoc && n.key) {
+      var d = notesDoc, line;
+      if (d.kind === 'photos') {
+        line = (d.photos || []).length + ' صورة من المحاضرة';
+      } else {
+        line = (d.pages || []).length + ' صفحة';
+        if (d.inline) { line += ' · ملزمة مصوّرة (هتتبعت للموديل زي ما هي)'; }
+        else if ((d.chars || 0) < 300) { line += ' · مش لاقي نص فيها'; }
+      }
+      st.textContent = 'الملزمة الحالية: ' + (n.name || 'بدون اسم') + ' — ' + line;
+    } else {
+      st.textContent = 'مفيش ملزمة. اختار PDF من الآيباد أو صوّر صفحات المحاضرة.';
+    }
+    var clr = $('notesClear');
+    if (clr) { clr.hidden = !n.key; }
+  }
+
+  /* ---------- قراءة الـ PDF ---------- */
+  /* العامل بتاع pdf.js لازم يتحمّل كنص ويتعمل منه blob، لأن المتصفح بيرفض
+     worker من نطاق تاني (زي CDN) */
+  function notesWorker(cb) {
+    if (window.__notesWorkerUrl) { cb(window.__notesWorkerUrl); return; }
+    var done = false;
+    function fin(url) { if (!done) { done = true; cb(url); } }
+    setTimeout(function () { fin(PDFJS_WORKER); }, 12000);
+    fetch(PDFJS_WORKER).then(function (r) { return r.text(); }).then(function (txt) {
+      var url = PDFJS_WORKER;
+      try { url = URL.createObjectURL(new Blob([txt], { type: 'application/javascript' })); } catch (e) {}
+      window.__notesWorkerUrl = url;
+      fin(url);
+    }).catch(function () { fin(PDFJS_WORKER); });
+  }
+
+  function notesLoadPdfJs(cb) {
+    if (window.pdfjsLib) {
+      notesWorker(function (url) {
+        try { window.pdfjsLib.GlobalWorkerOptions.workerSrc = url; } catch (e) {}
+        cb(null);
+      });
+      return;
+    }
+    var s = document.createElement('script'), done = false;
+    s.src = PDFJS_SRC;
+    s.onload = function () {
+      if (done) { return; }
+      done = true;
+      notesWorker(function (url) {
+        try { window.pdfjsLib.GlobalWorkerOptions.workerSrc = url; } catch (e) {}
+        cb(window.pdfjsLib ? null : 'bad');
+      });
+    };
+    s.onerror = function () { if (!done) { done = true; cb('net'); } };
+    document.head.appendChild(s);
+    setTimeout(function () { if (!done) { done = true; cb('net'); } }, 20000);
+  }
+
+  function notesExtract(file, cb) {
+    notesLoadPdfJs(function (err) {
+      if (err) { cb(err); return; }
+      var fr = new FileReader();
+      fr.onerror = function () { cb('bad'); };
+      fr.onload = function () {
+        var doc;
+        try {
+          doc = window.pdfjsLib.getDocument({ data: new Uint8Array(fr.result), disableFontFace: true });
+        } catch (e) { cb('bad'); return; }
+        doc.promise.then(function (pdf) {
+          var total = Math.min(pdf.numPages, 150), pages = [], i = 1;
+          function step() {
+            if (i > total) { cb(null, { pages: pages, numPages: pdf.numPages }); return; }
+            pdf.getPage(i).then(function (p) {
+              return p.getTextContent().then(function (tc) {
+                var txt = (tc.items || []).map(function (it) { return it.str || ''; }).join(' ');
+                pages.push({ n: i, text: txt.replace(/\s+/g, ' ').trim() });
+              });
+            }).catch(function () { pages.push({ n: i, text: '' }); }).then(function () { i++; step(); });
+          }
+          step();
+        }).catch(function () { cb('bad'); });
+      };
+      fr.readAsArrayBuffer(file);
+    });
+  }
+
+  function notesSave(rec) {
+    var n = notesState();
+    if (n.key) { DB.del(n.key); }
+    var key = newKey();
+    return DB.put(key, rec).then(function (ok) {
+      if (!ok) { notesSay('مش قادر أحفظ الملزمة على الجهاز. جرّب تاني أو مساحة الجهاز بقت ضيقة.'); return false; }
+      n.key = key;
+      n.name = rec.name || '';
+      n.kind = rec.kind;
+      n.pages = (rec.pages || []).length || (rec.photos || []).length;
+      n.chars = rec.chars || 0;
+      n.inline = !!rec.inline;
+      saveSettings();
+      notesDoc = rec;
+      notesRender();
+      return true;
+    });
+  }
+
+  function notesTakePdf(file) {
+    var n = notesState(), mb;
+    if (!file) { return; }
+    if (file.size > NOTES_MAX_BYTES) {
+      mb = Math.round(file.size / 1048576);
+      notesSay('الملزمة دي ' + mb + ' ميجا، كبيرة أوي. قسّمها لجزئين وارفع الجزء اللي محتاجه، أو صوّر الصفحات اللي عايزها.');
+      return;
+    }
+    notesSay('بقرا الملزمة...');
+    notesExtract(file, function (err, res) {
+      var pages = [], chars = 0, inline = false;
+      if (err || !res) {
+        if (file.size > NOTES_INLINE_BYTES) {
+          notesSay('الملزمة دي مش مقروءة كملف، وحجمها كبير عشان تتبعت للموديل زي ما هي. صوّر الصفحات اللي محتاجها.');
+          return;
+        }
+        pages = []; inline = true;
+      } else {
+        pages = res.pages;
+        chars = pages.reduce(function (s, p) { return s + (p.text || '').length; }, 0);
+        if (chars < 300) {
+          if (file.size > NOTES_INLINE_BYTES) {
+            notesSay('الملزمة دي صور مش نص (سكانر)، وحجمها كبير أوي يتبعت للموديل زي ما هي. صوّر الصفحات اللي محتاجها بالكاميرا وكانتونة هيقراها.');
+            return;
+          }
+          inline = true;
+        }
+      }
+      notesSave({ kind: 'pdf', name: file.name || 'ملزمة', pages: pages, chars: chars, inline: inline, blob: file }).then(function (ok) {
+        if (!ok) { return; }
+        var d = notesDoc;
+        notesSay('الملزمة اتقرأت. ' + (d.pages.length ? d.pages.length + ' صفحة' : '') +
+          (inline ? ' ودي ملزمة صور فهتتبعت للموديل زي ما هي وقت السؤال.' : '') +
+          '\nاسأل كانتونة أي حاجة فيها، أو دوس «اعمل أسئلة» أو «فلاش كاردز».');
+        say('الملزمة معايا. اسأل براحتك.', null, 6000);
+      });
+    });
+  }
+
+  function notesShrink(file, cb) {
+    var url;
+    try { url = URL.createObjectURL(file); } catch (e) { cb(null); return; }
+    var img = new Image();
+    img.onerror = function () { cb(null); };
+    img.onload = function () {
+      try {
+        var w = img.width, h = img.height, k = 1;
+        if (Math.max(w, h) > 1400) { k = 1400 / Math.max(w, h); }
+        var c = document.createElement('canvas');
+        c.width = Math.max(1, Math.round(w * k));
+        c.height = Math.max(1, Math.round(h * k));
+        var x = c.getContext('2d');
+        if (!x) { cb(null); return; }
+        x.drawImage(img, 0, 0, c.width, c.height);
+        try { URL.revokeObjectURL(url); } catch (e) {}
+        cb(c.toDataURL('image/jpeg', 0.82));
+      } catch (e) { cb(null); }
+    };
+    img.src = url;
+  }
+
+  function notesTakePhotos(files) {
+    var list = [].slice.call(files || []).slice(0, NOTES_MAX_PHOTOS);
+    if (!list.length) { return; }
+    notesSay('بجهّز الصور...');
+    var out = [], i = 0;
+    function step() {
+      if (i >= list.length) {
+        if (!out.length) { notesSay('الصور دي مش طالعة. جرّب تاني.'); return; }
+        notesSave({ kind: 'photos', name: list.length + ' صورة محاضرة', photos: out }).then(function (ok) {
+          if (!ok) { return; }
+          notesSay('الصور جاهزة (' + out.length + '). اسأل كانتونة من المحاضرة، أو دوس «اعمل أسئلة» أو «فلاش كاردز».');
+          say('المحاضرة معايا. اسأل.', null, 6000);
+        });
+        return;
+      }
+      notesShrink(list[i], function (data) {
+        if (data) { out.push(data); }
+        i++; step();
+      });
+    }
+    step();
+  }
+
+  function notesClearDoc() {
+    var n = notesState();
+    if (n.key) { DB.del(n.key); }
+    n.key = ''; n.name = ''; n.kind = ''; n.pages = 0; n.chars = 0; n.inline = false;
+    saveSettings();
+    notesDoc = null;
+    notesRender();
+    notesSay('مسحت الملزمة من الجهاز.');
+  }
+
+  /* ---------- تجهيز الكلام اللي بيتبعت للموديل ---------- */
+  function notesWords(q) {
+    return (q || '').toLowerCase().replace(/[^\u0621-\u064aa-z0-9\s]/g, ' ').split(/\s+/)
+      .filter(function (w) { return w.length > 2; });
+  }
+
+  function notesContext(question) {
+    var pages = ((notesDoc && notesDoc.pages) || []).filter(function (p) { return (p.text || '').trim().length; });
+    if (!pages.length) { return { text: '', used: 0, total: 0 }; }
+    var total = pages.reduce(function (s, p) { return s + p.text.length; }, 0);
+    if (total <= NOTES_CTX) {
+      return {
+        text: pages.map(function (p) { return '[صفحة ' + p.n + '] ' + p.text; }).join('\n\n'),
+        used: pages.length, total: pages.length
+      };
+    }
+    var words = notesWords(question), scored = pages.map(function (p) {
+      var t = p.text.toLowerCase(), sc = 0, i;
+      words.forEach(function (w) {
+        i = t.indexOf(w);
+        while (i >= 0) { sc++; i = t.indexOf(w, i + 1); }
+      });
+      return { p: p, sc: sc };
+    });
+    scored.sort(function (a, b) { return b.sc - a.sc; });
+    var chosen = [], len = 0;
+    for (var k = 0; k < scored.length; k++) {
+      if (chosen.length && scored[k].sc === 0) { break; }
+      var chunk = '[صفحة ' + scored[k].p.n + '] ' + scored[k].p.text;
+      if (chosen.length && len + chunk.length > NOTES_CTX) { break; }
+      chosen.push(scored[k].p); len += chunk.length;
+    }
+    chosen.sort(function (a, b) { return a.n - b.n; });
+    return {
+      text: chosen.map(function (p) { return '[صفحة ' + p.n + '] ' + p.text; }).join('\n\n'),
+      used: chosen.length, total: pages.length
+    };
+  }
+
+  function notesBlobBase64(blob) {
+    return new Promise(function (res) {
+      var fr = new FileReader();
+      fr.onerror = function () { res(''); };
+      fr.onload = function () {
+        var s = String(fr.result || ''), i = s.indexOf(',');
+        res(i >= 0 ? s.slice(i + 1) : '');
+      };
+      fr.readAsDataURL(blob);
+    });
+  }
+
+  function notesInlineParts() {
+    var d = notesDoc;
+    if (!d) { return Promise.resolve([]); }
+    if (d.kind === 'photos') {
+      var parts = [];
+      (d.photos || []).forEach(function (u) {
+        var m = /^data:([^;]+);base64,(.+)$/.exec(u || '');
+        if (m) { parts.push({ inline_data: { mime_type: m[1], data: m[2] } }); }
+      });
+      return Promise.resolve(parts);
+    }
+    if (!d.inline || !d.blob) { return Promise.resolve([]); }
+    return notesBlobBase64(d.blob).then(function (b) {
+      return b ? [{ inline_data: { mime_type: 'application/pdf', data: b } }] : [];
+    });
+  }
+
+  function notesErrorText(j, status) {
+    var msg = '';
+    try { msg = (j.error && (j.error.message || j.error.status)) || ''; } catch (e) { msg = ''; }
+    if (status === 429 || /quota|rate/i.test(msg)) { return 'الحد المجاني للموديل خلص دلوقتي. استنى دقيقة وجرب تاني.'; }
+    if (status === 403 || /api key|permission/i.test(msg)) { return 'المفتاح مش مقبول. راجع المفتاح من ⚙️ → الذكاء.'; }
+    if (status === 400 && /token|too large|exceed/i.test(msg)) { return 'الملزمة كبيرة على الموديل في مرة واحدة. صوّر جزء منها أو ارفع جزء أصغر.'; }
+    return 'الموديل رد بخطأ' + (msg ? ': ' + msg.slice(0, 120) : '') + '. جرب تاني.';
+  }
+
+  function notesCall(parts, maxTok) {
+    var a = aiState();
+    var body = {
+      systemInstruction: { parts: [{ text: 'انت مساعد مذاكرة لمحمود، طالب طب سنة أولى في جامعة كفر الشيخ. بتتكلم بالعامية المصرية، مختصر وواضح، ومبتألفش حاجة مش في الملزمة.' }] },
+      contents: [{ role: 'user', parts: parts }],
+      generationConfig: { maxOutputTokens: maxTok, temperature: 0.3 }
+    };
+    var ctl = null, to = null;
+    try { ctl = new AbortController(); to = setTimeout(function () { ctl.abort(); }, 90000); } catch (e) {}
+    return fetch('https://generativelanguage.googleapis.com/v1beta/models/' + NOTES_MODEL + ':generateContent?key=' + encodeURIComponent(a.key), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      signal: ctl ? ctl.signal : undefined
+    }).then(function (r) {
+      if (to) { clearTimeout(to); }
+      return r.json().then(function (j) { return { status: r.status, j: j }; });
+    }).then(function (res) {
+      var j = res.j || {}, t = '', parts2 = [], i;
+      try { parts2 = j.candidates[0].content.parts || []; } catch (e) { parts2 = []; }
+      for (i = 0; i < parts2.length; i++) { if (parts2[i] && parts2[i].text) { t += parts2[i].text; } }
+      if (!t) {
+        var blocked = '';
+        try { blocked = j.candidates[0].finishReason || ''; } catch (e) {}
+        if (blocked === 'MAX_TOKENS') { return { err: 'الرد اتقطع. جرب تسأل جزء أصغر من الملزمة.' }; }
+        return { err: notesErrorText(j, res.status) };
+      }
+      return { text: t.trim() };
+    });
+  }
+
+  function notesRun(kind, question) {
+    var a = aiState();
+    if (!a.on || !a.key || a.key.length < 10) {
+      notesSay('الموديل مقفول أو مفيش مفتاح متسجل. شغّله من ⚙️ → الذكاء وحط المفتاح، وبعدها الملازم هتشتغل.');
+      return;
+    }
+    if (!notesDoc || !notesState().key) {
+      notesSay('مفيش ملزمة مرفوعة. اختار PDF أو صوّر المحاضرة الأول.');
+      return;
+    }
+    if (notesBusy) { notesSay('استنى شوية، لسه بجاوب على اللي قبله.'); return; }
+
+    var instr, maxTok;
+    if (kind === 'quiz') {
+      instr = 'اعمل 6 أسئلة اختيار من متعدد من الملزمة دي (أ، ب، ج، د) على شكل امتحان. متكتبش الإجابة تحت كل سؤال. بعد الأسئلة اكتب سطر «الإجابات» وتحته الإجابات الصح، وكل إجابة جانبها رقم صفحتها.';
+      maxTok = 1400;
+    } else if (kind === 'cards') {
+      instr = 'اعمل 8 فلاش كاردز من الملزمة دي. كل واحدة بالشكل ده بالظبط:\nس: ...\nج: ... (صفحة N)\nمن غير أي كلام زيادة.';
+      maxTok = 1400;
+    } else {
+      instr = 'جاوب سؤال محمود من الملزمة اللي معاك بس. لو الإجابة مش موجودة في الملزمة قول: «مش موجود في الملزمة» من غير تخمين. واذكر رقم الصفحة في آخر الإجابة كده: (صفحة 3).';
+      maxTok = 700;
+    }
+
+    var ctx = notesContext(question || '');
+    var useInline = !ctx.text;
+    notesBusy = true;
+    notesSay('بفكر...');
+
+    var chain;
+    if (useInline) {
+      chain = notesInlineParts().then(function (iparts) {
+        if (!iparts.length) { return { err: 'الملزمة دي مش فيها نص مقروء ومش قادر أبعت صورها. صوّر الصفحات بالكاميرا وجرب.' }; }
+        var parts = [{ text: instr }].concat(iparts);
+        if (question) { parts.push({ text: 'السؤال: ' + question }); }
+        return notesCall(parts, maxTok);
+      });
+    } else {
+      var head = instr + '\n\nالملزمة: «' + (notesState().name || 'ملزمة') + '»\n\n' + ctx.text;
+      if (question) { head += '\n\nالسؤال: ' + question; }
+      chain = notesCall([{ text: head }], maxTok);
+    }
+
+    chain.then(function (res) {
+      notesBusy = false;
+      if (res.err) { notesSay(res.err); return; }
+      notesSay(res.text);
+      if (useInline) { notesFoot('رد من صور الملزمة نفسها، مش من نص مستخرج.'); }
+      else if (ctx.used < ctx.total) {
+        notesFoot('جاوبت من ' + ctx.used + ' صفحة من ' + ctx.total + ' (أقرب الصفحات لسؤالك) عشان الملزمة كبيرة.');
+      }
+      if (kind === 'ask') { say('الرد في الملزمة فوق ☝️', null, 7000); }
+      else if (kind === 'quiz') { say('الأسئلة جاهزة. حل الأول وبعدين بص على الإجابات.', null, 8000); }
+      else { say('الفلاش كاردز جاهزة.', null, 7000); }
+    }).catch(function (e) {
+      notesBusy = false;
+      notesSay('مش قادر أوصل للموديل دلوقتي. اتأكد من النت وجرب تاني.');
+    });
+  }
+
+  /* ---------- تشغيل الشاشة ---------- */
+  function notesOpen() {
+    var box = $('notes');
+    if (!box) { return; }
+    box.hidden = false;
+    notesRender();
+  }
+  function notesClose() {
+    var box = $('notes');
+    if (box) { box.hidden = true; }
+  }
+
+  function notesBoot() {
+    notesState();
+    var btn = $('notesBtn'), box = $('notes'), closeBtn = $('notesClose');
+    var pdfIn = $('notesPdfInput'), imgIn = $('notesImgInput');
+    if (btn) { btn.addEventListener('click', function (ev) { ev.stopPropagation(); notesOpen(); }); }
+    if (closeBtn) { closeBtn.addEventListener('click', function (ev) { ev.stopPropagation(); notesClose(); }); }
+    if (box) { box.addEventListener('click', function (ev) { if (ev.target === box) { notesClose(); } }); }
+    if (pdfIn) {
+      pdfIn.addEventListener('change', function () {
+        var f = pdfIn.files && pdfIn.files[0];
+        pdfIn.value = '';
+        if (f) { notesTakePdf(f); }
+      });
+    }
+    if (imgIn) {
+      imgIn.addEventListener('change', function () {
+        var fs = imgIn.files;
+        imgIn.value = '';
+        if (fs && fs.length) { notesTakePhotos(fs); }
+      });
+    }
+    var pickPdf = $('notesPickPdf'), pickImg = $('notesPickImg'), clr = $('notesClear');
+    if (pickPdf && pdfIn) { pickPdf.addEventListener('click', function (ev) { ev.stopPropagation(); pdfIn.click(); }); }
+    if (pickImg && imgIn) { pickImg.addEventListener('click', function (ev) { ev.stopPropagation(); imgIn.click(); }); }
+    if (clr) { clr.addEventListener('click', function (ev) { ev.stopPropagation(); notesClearDoc(); }); }
+
+    var askIn = $('notesAskInput'), askBtn = $('notesAskBtn');
+    function doAsk() {
+      var q = (askIn && askIn.value || '').trim();
+      if (!q) { notesSay('اكتب سؤالك الأول.'); return; }
+      if (askIn) { askIn.value = ''; }
+      notesRun('ask', q);
+    }
+    if (askBtn) { askBtn.addEventListener('click', function (ev) { ev.stopPropagation(); doAsk(); }); }
+    if (askIn) {
+      askIn.addEventListener('keydown', function (ev) {
+        if (ev.key === 'Enter') { ev.preventDefault(); doAsk(); }
+      });
+    }
+    var quiz = $('notesQuiz'), cards = $('notesCards');
+    if (quiz) { quiz.addEventListener('click', function (ev) { ev.stopPropagation(); notesRun('quiz', ''); }); }
+    if (cards) { cards.addEventListener('click', function (ev) { ev.stopPropagation(); notesRun('cards', ''); }); }
+
+    notesRender();
+    if (notesState().key) {
+      DB.get(notesState().key).then(function (v) {
+        if (v) { notesDoc = v; notesRender(); }
+      });
+    }
+  }
+
   /* ---------- الأزرار ---------- */
   function on(id, fn) {
     var el = $(id);
@@ -2569,6 +3041,7 @@ on('btnSyringe', syringe);
     if (typeof catBoot === 'function') { catBoot(); }
     if (typeof prayBoot === 'function') { prayBoot(); }
     if (typeof aiBoot === 'function') { aiBoot(); }
+    if (typeof notesBoot === 'function') { notesBoot(); }
     saveSettings();
     say(LINES.greet, [{ label: 'تمام', act: hideBubble }], 12000);
     hydrateAssets().then(function () {
