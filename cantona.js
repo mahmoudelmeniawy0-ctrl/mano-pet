@@ -2276,7 +2276,47 @@
     editorBody.appendChild(row);
   }
 
-  function aiBoot() { aiState(); }
+  var CANTONA = { name: 'كانتونة', ai: true };
+
+  function aiCantona(text) {
+    if (!aiReady()) { return false; }
+    aiAsk(CANTONA, text).then(function (t) {
+      if (t) { say(t, null, 14000); }
+    }).catch(function () {});
+    return true;
+  }
+
+  function aiPetTap() {
+    if (!aiReady()) { return false; }
+    return aiCantona('محمود لمسك دلوقتي. قوله حاجة قصيرة ولطيفة');
+  }
+
+  function aiApply() {
+    var bar = $('chatBar');
+    if (!bar) { return; }
+    bar.hidden = !aiReady();
+  }
+
+  function aiBoot() {
+    aiState();
+    var bar = $('chatBar'), input = $('chatInput');
+    if (bar && input) {
+      bar.addEventListener('submit', function (ev) {
+        ev.preventDefault();
+        var text = (input.value || '').trim();
+        if (!text) { return; }
+        input.value = '';
+        if (!aiReady()) { say('الموديل لسه مش متظبط. حط المفتاح من الإعدادات.', null, 6000); return; }
+        say('...', null, 14000);
+        aiAsk(CANTONA, text).then(function (t) {
+          say(t || 'معلش، مخي وقع. جرب تاني.', null, 14000);
+        }).catch(function () {
+          say('مش قادر أوصل للموديل دلوقتي.', null, 8000);
+        });
+      });
+    }
+    aiApply();
+  }
 
   /* ---------- الأزرار ---------- */
   function on(id, fn) {
@@ -2338,6 +2378,7 @@ on('btnSyringe', syringe);
       if (gameOn) return;
       if (djOn) { exitDj(); return; }
       if (activeChar()) { charTap(); return; }
+      if (typeof aiPetTap === 'function' && aiPetTap()) { return; }
       tempPose('laugh', 1800);
       say(pick(LINES.poke), null, 5000);
     });
