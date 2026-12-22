@@ -2218,8 +2218,10 @@
       body: JSON.stringify(body),
       signal: ctl ? ctl.signal : undefined
     }).then(function (r) { if (to) { clearTimeout(to); } return r.json(); }).then(function (j) {
-      var t = '';
-      try { t = j.candidates[0].content.parts[0].text; } catch (e) { t = ''; }
+      var t = '', parts = [], i;
+      try { parts = j.candidates[0].content.parts || []; } catch (e) { parts = []; }
+      for (i = 0; i < parts.length; i++) { if (parts[i] && parts[i].text) { t += parts[i].text; } }
+      if (!t && j.error) { t = ''; }
       return (t || '').trim();
     });
   }
