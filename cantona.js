@@ -2180,9 +2180,9 @@
 
   /* ---------- موديل الذكاء الاصطناعي ---------- */
   var AI_MODELS = [
-    { id: 'gemini-2.5-flash', name: 'Gemini 2.5 Flash (سريع ورخيص)' },
-    { id: 'gemini-2.5-flash-lite', name: 'Gemini 2.5 Flash Lite (أرخص)' },
-    { id: 'gemini-2.5-pro', name: 'Gemini 2.5 Pro (أذكى وأغلى)' }
+    { id: 'gemini-flash-latest', name: 'Flash (سريع، الافتراضي)' },
+    { id: 'gemini-flash-lite-latest', name: 'Flash Lite (أرخص وأسرع)' },
+    { id: 'gemini-pro-latest', name: 'Pro (أذكى وأغلى)' }
   ];
   var aiBusy = false;
 
@@ -2190,7 +2190,7 @@
     if (!S.ai) { S.ai = {}; }
     var a = S.ai;
     if (typeof a.on !== 'boolean') { a.on = false; }
-    if (!a.model) { a.model = 'gemini-2.5-flash'; }
+    if (!a.model || a.model.indexOf('2.5') >= 0) { a.model = 'gemini-flash-latest'; }
     if (typeof a.key !== 'string') { a.key = ''; }
     return a;
   }
