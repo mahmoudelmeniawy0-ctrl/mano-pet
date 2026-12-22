@@ -2180,17 +2180,22 @@
 
   /* ---------- موديل الذكاء الاصطناعي ---------- */
   var AI_MODELS = [
-    { id: 'gemini-flash-latest', name: 'Flash (سريع، الافتراضي)' },
-    { id: 'gemini-flash-lite-latest', name: 'Flash Lite (أرخص وأسرع)' },
-    { id: 'gemini-pro-latest', name: 'Pro (أذكى وأغلى)' }
+    { id: 'gemini-flash-lite-latest', name: 'Flash Lite (الأسرع والأرخص، الافتراضي)' },
+    { id: 'gemini-flash-latest', name: 'Flash (أقوى شوية وأبطأ)' },
+    { id: 'gemini-pro-latest', name: 'Pro (الأذكى وأغلى)' }
   ];
+  function aiModelOk(m) {
+    var i;
+    for (i = 0; i < AI_MODELS.length; i++) { if (AI_MODELS[i].id === m) { return true; } }
+    return false;
+  }
   var aiBusy = false;
 
   function aiState() {
     if (!S.ai) { S.ai = {}; }
     var a = S.ai;
     if (typeof a.on !== 'boolean') { a.on = false; }
-    if (!a.model || a.model.indexOf('2.5') >= 0) { a.model = 'gemini-flash-latest'; }
+    if (!aiModelOk(a.model)) { a.model = 'gemini-flash-lite-latest'; }
     if (typeof a.key !== 'string') { a.key = ''; }
     return a;
   }
@@ -2205,11 +2210,14 @@
       contents: [{ role: 'user', parts: [{ text: userText }] }],
       generationConfig: { maxOutputTokens: 120, temperature: 0.9 }
     };
+    var ctl = null, to = null;
+    try { ctl = new AbortController(); to = setTimeout(function () { ctl.abort(); }, 20000); } catch (e) {}
     return fetch('https://generativelanguage.googleapis.com/v1beta/models/' + a.model + ':generateContent?key=' + encodeURIComponent(a.key), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body)
-    }).then(function (r) { return r.json(); }).then(function (j) {
+      body: JSON.stringify(body),
+      signal: ctl ? ctl.signal : undefined
+    }).then(function (r) { if (to) { clearTimeout(to); } return r.json(); }).then(function (j) {
       var t = '';
       try { t = j.candidates[0].content.parts[0].text; } catch (e) { t = ''; }
       return (t || '').trim();
