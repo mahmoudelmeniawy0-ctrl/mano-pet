@@ -527,3 +527,10 @@ body.dj .petWrap { animation: none; }
 .prayTime span { font-variant-numeric: tabular-nums; color: #2f6f6a; }
 .edSelect { font-family: inherit; font-size: 15px; font-weight: 800; color: #14131a; background: #fff;
   border: 3px solid #14131a; padding: 8px 10px; width: 100%; }
+
+/* ---------- شريط الكلام مع كانتونا ---------- */
+.chatBar { display: flex; gap: 8px; padding: 6px 14px 0; position: relative; z-index: 6; }
+.chatBar input { flex: 1 1 auto; font-family: inherit; font-size: 16px; font-weight: 700; color: #14131a;
+  background: #fdf8ec; border: 3px solid #14131a; box-shadow: 3px 3px 0 rgba(0,0,0,.35); padding: 8px 12px; }
+.chatBar button { font-family: inherit; font-size: 16px; font-weight: 800; color: #14131a; background: var(--accent);
+  border: 3px solid #14131a; box-shadow: 3px 3px 0 rgba(0,0,0,.35); padding: 8px 16px; cursor: pointer; }
