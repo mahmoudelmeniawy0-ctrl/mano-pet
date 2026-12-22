@@ -20,7 +20,7 @@
 <link rel="preload" as="image" href="cat-cry.png">
 <link rel="preload" as="image" href="cat-eat.png">
 <link rel="preload" as="image" href="galabeya-white-stand.png">
-<link rel="stylesheet" href="cantona.css?v=13">
+<link rel="stylesheet" href="cantona.css?v=14">
 </head>
 <body>
 
@@ -39,6 +39,7 @@
   <button class="chip act-mini" id="bgBtn" aria-label="غيّر الخلفية">خلفية</button>
   <button class="chip act-mini" id="bgClear" aria-label="شيل الخلفية" hidden>&#10005;</button>
   <button class="chip act-mini" id="wardrobeBtn">دولاب</button>
+  <button class="chip act-mini" id="notesBtn">ملازم</button>
   <button class="chip act-mini dj-mic" id="djMic" hidden>&#127908; الإيقاع</button>
   <button class="chip act-mini dj-exit" id="djExit" hidden>قفل الدي جي</button>
   <button class="chip act-mini" id="settingsBtn" aria-label="الإعدادات">&#9881;&#65039;</button>
@@ -136,8 +137,35 @@
   </div>
 </div>
 
+<div class="wardrobe notesBox" id="notes" hidden>
+  <div class="wardrobeCard notesCard">
+    <div class="wardrobeHead">
+      <h2>الملازم</h2>
+      <button id="notesClose">تمام</button>
+    </div>
+    <p class="wardrobeHint" id="notesStatus">مفيش ملزمة. اختار PDF من الآيباد أو صوّر صفحات المحاضرة.</p>
+    <div class="notesRow">
+      <button class="outfitAdd" id="notesPickPdf">+ اختار PDF</button>
+      <button class="outfitAdd" id="notesPickImg">+ صوّر المحاضرة</button>
+      <button class="outfitAdd notesDel" id="notesClear" hidden>امسح الملزمة</button>
+    </div>
+    <input type="file" id="notesPdfInput" accept="application/pdf,.pdf" hidden>
+    <input type="file" id="notesImgInput" accept="image/*" multiple hidden>
+    <div class="notesAsk">
+      <input id="notesAskInput" type="text" placeholder="اسأل كانتونة من الملزمة..." autocomplete="off" enterkeyhint="send">
+      <button id="notesAskBtn">اسأل</button>
+    </div>
+    <div class="notesRow">
+      <button class="edBtn" id="notesQuiz">اعمل أسئلة</button>
+      <button class="edBtn2" id="notesCards">فلاش كاردز</button>
+    </div>
+    <div class="notesOut" id="notesOut" hidden></div>
+    <p class="edHint">الملزمة بتتحفظ على الآيباد بس، والكلام بيتبعت لجوجل وقت السؤال. الملازم هنا بتستخدم موديل Flash عشان الإجابات تبقى أحسن.</p>
+  </div>
+</div>
+
 <div class="gameLayer" id="gameLayer" hidden></div>
 
-<script src="cantona.js?v=13"></script>
+<script src="cantona.js?v=14"></script>
 </body>
 </html>
