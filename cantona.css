@@ -538,3 +538,16 @@ body.dj .petWrap { animation: none; }
 /* ---------- خانة «الموديل يعرف عنك» ---------- */
 .edAbout { font-family: inherit; font-size: 15px; font-weight: 700; color: #14131a; background: #fff;
   border: 3px solid #14131a; padding: 8px 10px; width: 100%; line-height: 1.7; resize: vertical; min-height: 90px; }
+
+/* ---------- الملازم ---------- */
+.notesCard { width: min(760px, 97vw); }
+.notesRow { display: flex; gap: 8px; flex-wrap: wrap; margin: 10px 0; }
+.notesRow .outfitAdd { flex: 1 1 130px; margin: 0; }
+.notesRow .notesDel { background: #f3a1a1; }
+.notesAsk { display: flex; gap: 8px; margin: 10px 0; }
+.notesAsk input { flex: 1; min-width: 0; font-family: inherit; font-size: 16px; font-weight: 700; color: #14131a; background: #fff; border: 3px solid #14131a; padding: 9px 10px; }
+.notesAsk button { font-family: inherit; font-size: 16px; font-weight: 800; color: #14131a; background: var(--accent); border: 3px solid #14131a; box-shadow: 3px 3px 0 rgba(0,0,0,.35); padding: 8px 16px; cursor: pointer; }
+.notesAsk button:active, .notesRow .outfitAdd:active { transform: translate(1px,1px); box-shadow: 2px 2px 0 rgba(0,0,0,.35); }
+.notesOut { white-space: pre-wrap; font-size: 15px; font-weight: 700; line-height: 1.8; color: #14131a; background: #fff; border: 3px solid #14131a; padding: 10px 12px; max-height: 46vh; overflow-y: auto; -webkit-overflow-scrolling: touch; text-align: right; }
+.notesFoot { display: block; font-size: 12px; font-weight: 700; color: #6a6a6a; }
+.notesBox { z-index: 11; }
