@@ -504,7 +504,7 @@ body.dj .petWrap { animation: none; }
   50% { transform: translateY(-2px); }
 }
 #catBowl {
-  display: block; height: 46px; width: auto;
+  display: block; height: 46px; width: auto; align-self: flex-end;
   image-rendering: pixelated; image-rendering: -webkit-optimize-contrast;
   filter: drop-shadow(2px 3px 0 rgba(0,0,0,.28));
   margin-bottom: 4px; cursor: pointer;
