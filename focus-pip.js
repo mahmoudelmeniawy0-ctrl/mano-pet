@@ -62,14 +62,6 @@
     return !!(document.pictureInPictureEnabled && v.requestPictureInPicture);
   }
 
-  function inPip() {
-    try {
-      if (document.pictureInPictureElement && document.pictureInPictureElement === video) { return true; }
-      if (video && video.webkitPresentationMode === 'picture-in-picture') { return true; }
-    } catch (e) {}
-    return false;
-  }
-
   /* ---------- drawing ---------- */
   function remaining() {
     var t = (timeEl.textContent || '').trim();
@@ -136,6 +128,23 @@
     });
   }
 
+  /* The first call right after the stream starts can land before the video has
+     metadata, so wait for that and try once more before giving up. */
+  function requestPipWhenReady() {
+    var v = videoEl();
+    if (v.readyState >= 1) { return requestPip(); }
+    return new Promise(function (res) {
+      var done = false;
+      function go() {
+        if (done) { return; }
+        done = true;
+        requestPip().then(res);
+      }
+      v.addEventListener('loadedmetadata', go, { once: true });
+      setTimeout(go, 800);
+    });
+  }
+
   function tryWebkit(v) {
     return new Promise(function (res) {
       if (typeof v.webkitSetPresentationMode !== 'function') { res(false); return; }
@@ -150,12 +159,8 @@
 
   function requestPip() {
     var v = videoEl();
-    if (inPip()) { return Promise.resolve(true); }
     return tryStandard(v).then(function (ok) {
-      if (ok || inPip()) { return true; }
-      return tryWebkit(v);
-    }).then(function (ok) {
-      return !!(ok || inPip());
+      return ok ? true : tryWebkit(v);
     });
   }
 
@@ -225,7 +230,7 @@
         'border-radius:999px;padding:10px 18px;font:800 16px -apple-system,system-ui,sans-serif;';
       retryBtn.addEventListener('click', function () {
         hideRetry();
-        begin(true);
+        begin();
       });
       document.body.appendChild(retryBtn);
     }
@@ -235,7 +240,7 @@
   function hideRetry() { if (retryBtn) { retryBtn.hidden = true; } }
 
   /* ---------- session ---------- */
-  function begin(fromTap) {
+  function begin() {
     var v = videoEl();
     if (typeof canvas.captureStream !== 'function') {
       note('الجهاز هنا مش بيدعم النافذة العايمة.');
@@ -269,9 +274,8 @@
       try { var pr = v.play(); if (pr && pr.catch) { pr.catch(function () {}); } } catch (e) {}
     }
 
-    requestPip().then(function (ok) {
+    requestPipWhenReady().then(function (ok) {
       if (ok) { hideRetry(); hideNote(); return; }
-      if (fromTap) { showRetry(); return; }
       setTimeout(function () {
         requestPip().then(function (ok2) {
           if (ok2) { hideRetry(); hideNote(); } else { showRetry(); }
@@ -287,7 +291,7 @@
     var t = ev.target;
     if (!t || !t.closest) { return; }
     if (!t.closest('#btnStudy')) { return; }
-    if (chip.hidden) { begin(false); }
+    if (chip.hidden) { begin(); }
   }, true);
 
   /* The app hides the chip when the timer is stopped or finished. */
