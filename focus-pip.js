@@ -246,7 +246,7 @@
     if (!noteEl) {
       noteEl = document.createElement('div');
       noteEl.setAttribute('dir', 'rtl');
-      noteEl.style.cssText = 'position:fixed;left:12px;right:12px;bottom:96px;z-index:9999;' +
+      noteEl.style.cssText = 'position:fixed;left:12px;right:12px;bottom:172px;z-index:9999;' +
         'background:#14131a;color:#fdf8ec;border:3px solid #14131a;box-shadow:4px 4px 0 rgba(0,0,0,.45);' +
         'border-radius:14px;padding:12px 14px;font:800 16px/1.5 -apple-system,system-ui,sans-serif;' +
         'text-align:center;';
