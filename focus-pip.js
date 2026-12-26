@@ -42,11 +42,10 @@
     document.body.appendChild(video);
 
     video.addEventListener('leavepictureinpicture', function () {
-      if (active && doneUntil === 0) { active = false; showRetry(); }
+      if (active && doneUntil === 0) { showRetry(); }
     });
     video.addEventListener('webkitpresentationmodechanged', function () {
       if (active && doneUntil === 0 && video.webkitPresentationMode !== 'picture-in-picture') {
-        active = false;
         showRetry();
       }
     });
@@ -226,7 +225,6 @@
         'border-radius:999px;padding:10px 18px;font:800 16px -apple-system,system-ui,sans-serif;';
       retryBtn.addEventListener('click', function () {
         hideRetry();
-        active = false;
         begin(true);
       });
       document.body.appendChild(retryBtn);
@@ -238,7 +236,6 @@
 
   /* ---------- session ---------- */
   function begin(fromTap) {
-    if (active) { return; }
     var v = videoEl();
     if (typeof canvas.captureStream !== 'function') {
       note('الجهاز هنا مش بيدعم النافذة العايمة.');
@@ -253,22 +250,24 @@
       return;
     }
 
-    active = true;
-    totalSecs = 25 * 60;
-    totalSet = false;
+    if (!active) {
+      active = true;
+      totalSecs = 25 * 60;
+      totalSet = false;
 
-    try {
-      if (!stream) { stream = canvas.captureStream(2); }
-      if (v.srcObject !== stream) { v.srcObject = stream; }
-    } catch (e) {
-      active = false;
-      note('مش قادر أجهز النافذة العايمة على الجهاز ده.');
-      return;
+      try {
+        if (!stream) { stream = canvas.captureStream(2); }
+        if (v.srcObject !== stream) { v.srcObject = stream; }
+      } catch (e) {
+        active = false;
+        note('مش قادر أجهز النافذة العايمة على الجهاز ده.');
+        return;
+      }
+
+      draw();
+      startTicker();
+      try { var pr = v.play(); if (pr && pr.catch) { pr.catch(function () {}); } } catch (e) {}
     }
-
-    draw();
-    startTicker();
-    try { var pr = v.play(); if (pr && pr.catch) { pr.catch(function () {}); } } catch (e) {}
 
     requestPip().then(function (ok) {
       if (ok) { hideRetry(); hideNote(); return; }
