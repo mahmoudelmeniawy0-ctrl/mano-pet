@@ -1,6 +1,9 @@
 /* focus-pip.js — keeps cantona's study timer floating above other apps.
    Additive only: it reads the timer the app already runs and never touches it.
-   Route: canvas -> captureStream() -> muted <video> -> Picture-in-Picture. */
+   Route: canvas -> captureStream() -> muted <video> -> Picture-in-Picture.
+
+   No capability guessing: the Picture-in-Picture request itself is the only
+   test that counts, and if it fails the real error is shown on screen. */
 (function () {
   'use strict';
   if (window.__cantonaFocusPip) { return; }
@@ -13,7 +16,7 @@
   var W = 600, H = 450;
   var canvas = null, ctx = null, video = null, stream = null;
   var ticker = null, active = false, doneUntil = 0, totalSecs = 25 * 60, totalSet = false;
-  var retryBtn = null, noteEl = null;
+  var retryBtn = null, noteEl = null, busy = false;
 
   function isStandalone() {
     try {
@@ -37,8 +40,8 @@
     video.setAttribute('muted', '');
     video.setAttribute('playsinline', '');
     video.setAttribute('webkit-playsinline', '');
-    video.style.cssText = 'position:fixed;left:2px;bottom:2px;width:2px;height:2px;' +
-      'opacity:0.01;pointer-events:none;z-index:0;';
+    video.style.cssText = 'position:fixed;left:0;bottom:0;width:2px;height:2px;' +
+      'pointer-events:none;z-index:0;';
     document.body.appendChild(video);
 
     video.addEventListener('leavepictureinpicture', function () {
@@ -50,16 +53,6 @@
       }
     });
     return video;
-  }
-
-  /* The prefixed probe is the only accurate capability signal inside a
-     Home Screen web app, where document.pictureInPictureEnabled lies. */
-  function canPip() {
-    var v = videoEl();
-    if (typeof v.webkitSupportsPresentationMode === 'function') {
-      try { return v.webkitSupportsPresentationMode('picture-in-picture'); } catch (e) {}
-    }
-    return !!(document.pictureInPictureEnabled && v.requestPictureInPicture);
   }
 
   /* ---------- drawing ---------- */
@@ -118,50 +111,96 @@
     ctx.fillText('cantona', W - 46, H - 46);
   }
 
-  /* ---------- picture in picture ---------- */
-  function tryStandard(v) {
-    return new Promise(function (res) {
-      if (typeof v.requestPictureInPicture !== 'function' || !document.pictureInPictureEnabled) { res(false); return; }
-      try {
-        v.requestPictureInPicture().then(function () { res(true); }, function () { res(false); });
-      } catch (e) { res(false); }
-    });
+  /* ---------- picture in picture: try, and report the real error ---------- */
+  function errText(e) {
+    if (!e) { return 'رفض بدون رسالة'; }
+    return (e.name || 'Error') + ': ' + (e.message || '');
   }
 
-  /* The first call right after the stream starts can land before the video has
-     metadata, so wait for that and try once more before giving up. */
-  function requestPipWhenReady() {
-    var v = videoEl();
-    if (v.readyState >= 1) { return requestPip(); }
+  function tryStandard(v) {
     return new Promise(function (res) {
-      var done = false;
-      function go() {
-        if (done) { return; }
-        done = true;
-        requestPip().then(res);
+      if (typeof v.requestPictureInPicture !== 'function') {
+        res({ ok: false, err: 'requestPictureInPicture غير موجود على الفيديو' });
+        return;
       }
-      v.addEventListener('loadedmetadata', go, { once: true });
-      setTimeout(go, 800);
+      try {
+        var pr = v.requestPictureInPicture();
+        if (pr && pr.then) {
+          pr.then(function () { res({ ok: true }); }, function (e) { res({ ok: false, err: errText(e) }); });
+        } else {
+          res({ ok: true });
+        }
+      } catch (e) {
+        res({ ok: false, err: errText(e) });
+      }
     });
   }
 
   function tryWebkit(v) {
     return new Promise(function (res) {
-      if (typeof v.webkitSetPresentationMode !== 'function') { res(false); return; }
+      if (typeof v.webkitSetPresentationMode !== 'function') {
+        res({ ok: false, err: 'webkitSetPresentationMode غير موجود' });
+        return;
+      }
       try {
-        if (typeof v.webkitSupportsPresentationMode === 'function' &&
-            !v.webkitSupportsPresentationMode('picture-in-picture')) { res(false); return; }
         v.webkitSetPresentationMode('picture-in-picture');
-        setTimeout(function () { res(v.webkitPresentationMode === 'picture-in-picture'); }, 900);
-      } catch (e) { res(false); }
+        setTimeout(function () {
+          var on = v.webkitPresentationMode === 'picture-in-picture';
+          res(on ? { ok: true } : { ok: false, err: 'webkitSetPresentationMode ما اشتغلتش' });
+        }, 900);
+      } catch (e) {
+        res({ ok: false, err: errText(e) });
+      }
     });
   }
 
-  function requestPip() {
-    var v = videoEl();
-    return tryStandard(v).then(function (ok) {
-      return ok ? true : tryWebkit(v);
+  function waitReady(v, ms) {
+    return new Promise(function (res) {
+      if (v.readyState >= 2) { res(true); return; }
+      var done = false;
+      function go() { if (!done) { done = true; res(v.readyState >= 1); } }
+      v.addEventListener('loadeddata', go, { once: true });
+      v.addEventListener('loadedmetadata', go, { once: true });
+      setTimeout(go, ms);
     });
+  }
+
+  function attempt(n) {
+    var v = videoEl();
+    try { var pr = v.play(); if (pr && pr.catch) { pr.catch(function () {}); } } catch (e) {}
+
+    tryStandard(v).then(function (a) {
+      if (a.ok) { hideRetry(); hideNote(); busy = false; return; }
+      return tryWebkit(v).then(function (b) {
+        if (b.ok) { hideRetry(); hideNote(); busy = false; return; }
+        if (n < 2) {
+          waitReady(v, 600).then(function () { attempt(n + 1); });
+          return;
+        }
+        busy = false;
+        fail(a.err, b.err);
+      });
+    });
+  }
+
+  function diagnostics() {
+    var v = video || {};
+    return 'enabled=' + document.pictureInPictureEnabled +
+      ' · rPIP=' + (typeof v.requestPictureInPicture) +
+      ' · wkSPM=' + (typeof v.webkitSetPresentationMode) +
+      ' · rs=' + v.readyState +
+      ' · paused=' + v.paused;
+  }
+
+  function fail(err1, err2) {
+    var line = err1 || err2 || 'رفض';
+    if (err2 && err1 && err2 !== err1) { line = err1 + ' / ' + err2; }
+    var main = 'مش عارف أطلّع النافذة العايمة على الجهاز ده.';
+    if (isStandalone()) {
+      main += ' والنافذة العايمة مش شغالة من أيقونة الشاشة الرئيسية، افتح التطبيق من سفاري.';
+    }
+    note(main, line, diagnostics());
+    if (!isStandalone()) { showRetry(); }
   }
 
   function startTicker() {
@@ -195,14 +234,15 @@
 
   function stopAll() {
     active = false;
+    busy = false;
     doneUntil = 0;
     stopTicker();
     exitPip();
     hideRetry();
   }
 
-  /* ---------- small UI, only shown when it does not work ---------- */
-  function note(text) {
+  /* ---------- on-screen notes ---------- */
+  function note(main, small, tiny) {
     if (!noteEl) {
       noteEl = document.createElement('div');
       noteEl.setAttribute('dir', 'rtl');
@@ -212,10 +252,27 @@
         'text-align:center;';
       document.body.appendChild(noteEl);
     }
-    noteEl.textContent = text;
+    noteEl.textContent = '';
+    var a = document.createElement('div');
+    a.textContent = main;
+    noteEl.appendChild(a);
+    if (small) {
+      var b = document.createElement('div');
+      b.setAttribute('dir', 'ltr');
+      b.style.cssText = 'font:600 12px/1.45 ui-monospace,Menlo,monospace;opacity:.85;margin-top:8px;word-break:break-word;';
+      b.textContent = small;
+      noteEl.appendChild(b);
+    }
+    if (tiny) {
+      var c = document.createElement('div');
+      c.setAttribute('dir', 'ltr');
+      c.style.cssText = 'font:500 11px/1.4 ui-monospace,Menlo,monospace;opacity:.6;margin-top:4px;word-break:break-word;';
+      c.textContent = tiny;
+      noteEl.appendChild(c);
+    }
     noteEl.hidden = false;
     clearTimeout(noteEl._t);
-    noteEl._t = setTimeout(hideNote, 9000);
+    noteEl._t = setTimeout(hideNote, 20000);
   }
 
   function hideNote() { if (noteEl) { noteEl.hidden = true; } }
@@ -241,17 +298,13 @@
 
   /* ---------- session ---------- */
   function begin() {
+    if (busy) { return; }
+    busy = true;
+
     var v = videoEl();
     if (typeof canvas.captureStream !== 'function') {
-      note('الجهاز هنا مش بيدعم النافذة العايمة.');
-      return;
-    }
-    if (!canPip()) {
-      if (isStandalone()) {
-        note('التايمر العايم شغال في سفاري بس. افتح التطبيق من سفاري (مش من الأيقونة) وهو هيطفو فوق أي تطبيق.');
-      } else {
-        note('مش لاقي دعم النافذة العايمة هنا. جرّب من سفاري.');
-      }
+      busy = false;
+      note('الجهاز هنا مش بيدعم النافذة العايمة.', 'canvas.captureStream غير موجود');
       return;
     }
 
@@ -259,29 +312,20 @@
       active = true;
       totalSecs = 25 * 60;
       totalSet = false;
-
       try {
         if (!stream) { stream = canvas.captureStream(2); }
         if (v.srcObject !== stream) { v.srcObject = stream; }
       } catch (e) {
         active = false;
-        note('مش قادر أجهز النافذة العايمة على الجهاز ده.');
+        busy = false;
+        note('مش قادر أجهز النافذة العايمة.', errText(e));
         return;
       }
-
       draw();
       startTicker();
-      try { var pr = v.play(); if (pr && pr.catch) { pr.catch(function () {}); } } catch (e) {}
     }
 
-    requestPipWhenReady().then(function (ok) {
-      if (ok) { hideRetry(); hideNote(); return; }
-      setTimeout(function () {
-        requestPip().then(function (ok2) {
-          if (ok2) { hideRetry(); hideNote(); } else { showRetry(); }
-        });
-      }, 600);
-    });
+    attempt(0);
   }
 
   /* ---------- wiring ---------- */
